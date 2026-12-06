@@ -13,95 +13,69 @@ import {
 } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
 import { GithubIcon, GoogleIcon, Logo, MicrosoftIcon } from '../components/BrandIcons'
+import { LanguageSwitch } from '../components/LanguageSwitch'
+import { localizeHref, m } from '../lib/i18n'
 import { InspectorDemo } from './InspectorDemo'
 import './landing.css'
 
 type IconT = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>
 
-const STEPS: { icon: IconT; title: string; text: string }[] = [
-  {
-    icon: LogIn,
-    title: 'Sign in',
-    text: 'Use a one-time code sent to your email, or continue with GitHub, Google or Microsoft. No password to remember.',
-  },
-  {
-    icon: Link2,
-    title: 'Create an endpoint',
-    text: 'You get a unique URL like /c/7f3c9a2e-…. It’s yours, and nobody can guess it.',
-  },
-  {
-    icon: PlugZap,
-    title: 'Paste it as your callback URL',
-    text: 'Give the URL to the system that needs a callback: a payment provider, an OAuth app, a webhook, a CI job.',
-  },
-  {
-    icon: ScanSearch,
-    title: 'See what arrived',
-    text: 'Every request shows up as it lands, with its method, headers, query string and body.',
-  },
+// Messages are read at render: the language is fixed for the page's life
+// (changing it loads the page again under its new prefix).
+const STEPS: { icon: IconT; title: () => string; text: () => string }[] = [
+  { icon: LogIn, title: m.step1_title, text: m.step1_text },
+  { icon: Link2, title: m.step2_title, text: m.step2_text },
+  { icon: PlugZap, title: m.step3_title, text: m.step3_text },
+  { icon: ScanSearch, title: m.step4_title, text: m.step4_text },
 ]
 
-const FEATURES: { icon: IconT; title: string; text: string }[] = [
-  { icon: Radio, title: 'Live feed', text: 'Requests appear as they arrive. No refreshing, no polling scripts.' },
-  { icon: Braces, title: 'Body as sent', text: 'JSON is pretty-printed, form data is decoded, and the raw bytes are always one click away.' },
-  { icon: Fingerprint, title: 'Unique UUID URLs', text: 'Each endpoint is a random UUID. Make one per integration, environment or test.' },
-  { icon: ShieldCheck, title: 'Headers included', text: 'Check signatures, auth tokens and user agents to see exactly who called and how.' },
-  { icon: Clock, title: 'Full history', text: 'Scroll back through earlier calls to compare payloads or see when something changed.' },
-  { icon: Mail, title: 'Any method, any type', text: 'GET, POST, PUT, PATCH, DELETE. JSON, XML, form posts or plain text: it’s all captured.' },
+const FEATURES: { icon: IconT; title: () => string; text: () => string }[] = [
+  { icon: Radio, title: m.feature1_title, text: m.feature1_text },
+  { icon: Braces, title: m.feature2_title, text: m.feature2_text },
+  { icon: Fingerprint, title: m.feature3_title, text: m.feature3_text },
+  { icon: ShieldCheck, title: m.feature4_title, text: m.feature4_text },
+  { icon: Clock, title: m.feature5_title, text: m.feature5_text },
+  { icon: Mail, title: m.feature6_title, text: m.feature6_text },
 ]
 
-const FAQ: { q: string; a: string }[] = [
-  {
-    q: 'What is a callback URL?',
-    a: 'Many services tell you about events by sending an HTTP request to a URL you choose: a payment that succeeded, a login that finished, a job that completed. callmeback gives you that URL and shows you every request sent to it.',
-  },
-  {
-    q: 'What does my endpoint reply with?',
-    a: 'It answers 200 OK right away, so the sending system treats the delivery as successful and doesn’t keep retrying.',
-  },
-  {
-    q: 'Who can see my requests?',
-    a: 'Only you, after you sign in. Anyone who knows the endpoint URL can send to it, which is how callbacks work, but nobody else can read what arrived.',
-  },
-  {
-    q: 'How do I sign in?',
-    a: 'Enter your email and we’ll send a one-time code, or continue with your GitHub, Google or Microsoft account. You never create a password.',
-  },
-  {
-    q: 'Can I have more than one endpoint?',
-    a: 'Yes. Make one per integration or environment so their traffic stays separate.',
-  },
+const FAQ: { q: () => string; a: () => string }[] = [
+  { q: m.faq1_q, a: m.faq1_a },
+  { q: m.faq2_q, a: m.faq2_a },
+  { q: m.faq3_q, a: m.faq3_a },
+  { q: m.faq4_q, a: m.faq4_a },
+  { q: m.faq5_q, a: m.faq5_a },
 ]
 
-const SIGNIN_HREF = '/signin'
 const YEAR = new Date().getFullYear()
 
 export function Landing() {
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const home = localizeHref('/')
+  const signin = localizeHref('/signin')
 
   return (
     <>
       <a className="skip" href="#main">
-        Skip to content
+        {m.skip_to_content()}
       </a>
 
       <header className="nav">
         <div className="container nav-inner">
-          <a href="/" className="brand" aria-label="callmeback home">
+          <a href={home} className="brand" aria-label={m.brand_home()}>
             <Logo width={28} height={28} />
             <span>callmeback</span>
           </a>
           <nav aria-label="Primary" className="nav-links">
-            <a href="#how">How it works</a>
-            <a href="#features">Features</a>
-            <a href="#faq">FAQ</a>
+            <a href="#how">{m.nav_how()}</a>
+            <a href="#features">{m.nav_features()}</a>
+            <a href="#faq">{m.nav_faq()}</a>
           </nav>
           <div className="nav-cta">
-            <a href={SIGNIN_HREF} className="btn btn-ghost">
-              Sign in
+            <a href={signin} className="btn btn-ghost">
+              {m.sign_in()}
             </a>
-            <a href={SIGNIN_HREF} className="btn btn-primary btn-sm">
-              Get started
+            <a href={signin} className="btn btn-primary btn-sm">
+              {m.get_started()}
             </a>
           </div>
         </div>
@@ -114,25 +88,25 @@ export function Landing() {
             <div className="hero-copy">
               <p className="eyebrow">
                 <span className="eyebrow-dot" aria-hidden="true" />
-                Callback & webhook inspector
+                {m.hero_eyebrow()}
               </p>
               <h1>
-                See exactly what other systems <span className="hl">send you</span>.
+                {m.hero_title_start()} <span className="hl">{m.hero_title_highlight()}</span>
+                {m.hero_title_end()}
               </h1>
               <p className="lead">
-                Create an endpoint, paste its URL into any service that sends callbacks, and watch each request arrive with its
-                headers, query string and body.
+                {m.hero_lead()}
               </p>
               <div className="hero-actions">
-                <a href={SIGNIN_HREF} className="btn btn-primary">
-                  Create your endpoint
+                <a href={signin} className="btn btn-primary">
+                  {m.create_your_endpoint()}
                   <ArrowRight size={18} aria-hidden="true" />
                 </a>
                 <a href="#how" className="btn btn-outline">
-                  How it works
+                  {m.nav_how()}
                 </a>
               </div>
-              <p className="hero-note">Free to start · Sign in with email, GitHub, Google or Microsoft</p>
+              <p className="hero-note">{m.hero_note()}</p>
             </div>
             <div className="hero-demo">
               <InspectorDemo />
@@ -143,12 +117,12 @@ export function Landing() {
         <section id="how" className="section">
           <div className="container">
             <header className="section-head">
-              <p className="kicker">How it works</p>
-              <h2>From sign-in to your first callback in under a minute</h2>
+              <p className="kicker">{m.nav_how()}</p>
+              <h2>{m.how_title()}</h2>
             </header>
             <ol className="steps">
               {STEPS.map(({ icon: Icon, title, text }, i) => (
-                <li key={title} className="step">
+                <li key={i} className="step">
                   <div className="step-top">
                     <span className="step-icon">
                       <Icon size={20} aria-hidden="true" />
@@ -157,8 +131,8 @@ export function Landing() {
                       0{i + 1}
                     </span>
                   </div>
-                  <h3>{title}</h3>
-                  <p>{text}</p>
+                  <h3>{title()}</h3>
+                  <p>{text()}</p>
                 </li>
               ))}
             </ol>
@@ -168,14 +142,11 @@ export function Landing() {
         <section className="section section-alt" aria-labelledby="try-title">
           <div className="container split">
             <div>
-              <p className="kicker">Your endpoint</p>
-              <h2 id="try-title">One URL, anything can call it</h2>
-              <p className="section-lead">
-                Anything that can make an HTTP request can send to your endpoint, from <code>curl</code> to your payment
-                provider’s webhook settings. Whatever arrives shows up in your dashboard.
-              </p>
+              <p className="kicker">{m.your_endpoint()}</p>
+              <h2 id="try-title">{m.try_title()}</h2>
+              <p className="section-lead">{m.try_lead()}</p>
             </div>
-            <pre className="terminal" aria-label="Example curl command">
+            <pre className="terminal" aria-label={m.terminal_label()}>
               <code>
                 <span className="t-prompt">$</span> curl -X POST \{'\n'}
                 {'    '}
@@ -192,17 +163,17 @@ export function Landing() {
         <section id="features" className="section">
           <div className="container">
             <header className="section-head">
-              <p className="kicker">Features</p>
-              <h2>Everything you need to debug an integration</h2>
+              <p className="kicker">{m.nav_features()}</p>
+              <h2>{m.features_title()}</h2>
             </header>
             <ul className="features">
-              {FEATURES.map(({ icon: Icon, title, text }) => (
-                <li key={title} className="feature">
+              {FEATURES.map(({ icon: Icon, title, text }, i) => (
+                <li key={i} className="feature">
                   <span className="feature-icon">
                     <Icon size={20} aria-hidden="true" />
                   </span>
-                  <h3>{title}</h3>
-                  <p>{text}</p>
+                  <h3>{title()}</h3>
+                  <p>{text()}</p>
                 </li>
               ))}
             </ul>
@@ -212,28 +183,26 @@ export function Landing() {
         <section className="section section-alt" aria-labelledby="signin-title">
           <div className="container signin">
             <div>
-              <p className="kicker">Sign in your way</p>
-              <h2 id="signin-title">No passwords. Use the account you already have.</h2>
-              <p className="section-lead">
-                Get a one-time code by email, or continue with GitHub, Google or Microsoft.
-              </p>
+              <p className="kicker">{m.signin_kicker()}</p>
+              <h2 id="signin-title">{m.signin_title()}</h2>
+              <p className="section-lead">{m.signin_lead()}</p>
             </div>
             <div className="providers">
-              <a className="provider" href={`${SIGNIN_HREF}?method=email`}>
+              <a className="provider" href={`${signin}?method=email`}>
                 <Mail size={20} aria-hidden="true" />
-                Continue with email code
+                {m.continue_email()}
               </a>
-              <a className="provider" href={`${SIGNIN_HREF}?method=github`}>
+              <a className="provider" href={`${signin}?method=github`}>
                 <GithubIcon width={20} height={20} />
-                Continue with GitHub
+                {m.continue_with({ provider: 'GitHub' })}
               </a>
-              <a className="provider" href={`${SIGNIN_HREF}?method=google`}>
+              <a className="provider" href={`${signin}?method=google`}>
                 <GoogleIcon width={20} height={20} />
-                Continue with Google
+                {m.continue_with({ provider: 'Google' })}
               </a>
-              <a className="provider" href={`${SIGNIN_HREF}?method=microsoft`}>
+              <a className="provider" href={`${signin}?method=microsoft`}>
                 <MicrosoftIcon width={20} height={20} />
-                Continue with Microsoft
+                {m.continue_with({ provider: 'Microsoft' })}
               </a>
             </div>
           </div>
@@ -242,14 +211,14 @@ export function Landing() {
         <section id="faq" className="section">
           <div className="container">
             <header className="section-head">
-              <p className="kicker">FAQ</p>
-              <h2>Questions</h2>
+              <p className="kicker">{m.nav_faq()}</p>
+              <h2>{m.faq_title()}</h2>
             </header>
             <div className="faq">
-              {FAQ.map(({ q, a }) => (
-                <details key={q}>
-                  <summary>{q}</summary>
-                  <p>{a}</p>
+              {FAQ.map(({ q, a }, i) => (
+                <details key={i}>
+                  <summary>{q()}</summary>
+                  <p>{a()}</p>
                 </details>
               ))}
             </div>
@@ -259,10 +228,10 @@ export function Landing() {
         <section className="section">
           <div className="container">
             <div className="cta">
-              <h2>Stop guessing what the callback sent</h2>
-              <p>Create an endpoint and see your first request in seconds.</p>
-              <a href={SIGNIN_HREF} className="btn btn-primary">
-                Create your endpoint
+              <h2>{m.cta_title()}</h2>
+              <p>{m.cta_text()}</p>
+              <a href={signin} className="btn btn-primary">
+                {m.create_your_endpoint()}
                 <ArrowRight size={18} aria-hidden="true" />
               </a>
             </div>
@@ -272,10 +241,11 @@ export function Landing() {
 
       <footer className="footer">
         <div className="container footer-inner">
-          <a href="/" className="brand" aria-label="callmeback home">
+          <a href={home} className="brand" aria-label={m.brand_home()}>
             <Logo width={22} height={22} />
             <span>callmeback</span>
           </a>
+          <LanguageSwitch />
           <p>© {YEAR} callmeback</p>
         </div>
       </footer>

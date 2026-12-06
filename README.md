@@ -52,6 +52,10 @@ The server reads `CALLMEBACK_*` environment variables. Locally they come from `.
 
 The server refuses to start if a required variable is missing or the database doesn't answer.
 
+## Languages and SEO
+
+The frontend speaks English (`/`), Portuguese (`/pt-BR/`) and German (`/de/`). Texts live in `web/messages/{locale}.json` (Paraglide); add each new key to all three. The Go server fills each page's head for its language (title, description, canonical, hreflang, Open Graph), keeps everything but the landing pages out of search, and serves `/robots.txt`, `/sitemap.xml` and `/llms.txt` built from `CALLMEBACK_PUBLIC_URL`.
+
 ## Project structure
 
 The layout follows Ben Johnson's [Standard Package Layout](https://www.gobeyond.dev/standard-package-layout/). The root package holds the domain types and interfaces. Each subpackage implements them for one dependency, and `main` wires everything together.

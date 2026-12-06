@@ -2,12 +2,19 @@ import { useState, type FormEvent } from 'react'
 import { Link, useLoaderData, useRevalidator } from 'react-router'
 import { Plus } from 'lucide-react'
 import { CopyButton } from '../../components/CopyButton'
-import { api, ApiError, type Endpoint } from '../../lib/api'
+import { api, errorMessage, type Endpoint } from '../../lib/api'
 import { ago } from '../../lib/format'
+import { getLocale, m } from '../../lib/i18n'
 
 export async function load() {
   const { endpoints } = await api<{ endpoints: Endpoint[] }>('GET', '/api/endpoints')
   return endpoints
+}
+
+/** "1 request", "3 requests", by the plural rules of the page's language. */
+function requests(count: number): string {
+  const one = new Intl.PluralRules(getLocale()).select(count) === 'one'
+  return one ? m.requests_one({ count }) : m.requests_other({ count })
 }
 
 export default function Endpoints() {
@@ -26,7 +33,7 @@ export default function Endpoints() {
       setName('')
       await revalidator.revalidate()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
+      setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -35,28 +42,25 @@ export default function Endpoints() {
   return (
     <>
       <div className="page-head">
-        <h1>Your endpoint</h1>
-        <p className="muted">
-          Point any system's callback at your endpoint URL and watch what it sends. Anyone with the link can send to it
-          and see what arrived. The free plan has one endpoint.
-        </p>
+        <h1>{m.your_endpoint()}</h1>
+        <p className="muted">{m.app_intro()}</p>
       </div>
 
       {endpoints.length === 0 && (
         <form className="card create" onSubmit={create}>
           <label className="field">
-            <span>Name (optional)</span>
+            <span>{m.name_optional()}</span>
             <input
               name="name"
               maxLength={60}
-              placeholder="Stripe staging"
+              placeholder={m.name_placeholder()}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </label>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             <Plus size={18} aria-hidden="true" />
-            Create endpoint
+            {m.create_endpoint()}
           </button>
           {error && (
             <p className="alert" role="alert">
@@ -67,25 +71,25 @@ export default function Endpoints() {
       )}
 
       {endpoints.length === 0 ? (
-        <p className="empty muted">No endpoint yet. Create it above to get a URL.</p>
+        <p className="empty muted">{m.no_endpoint()}</p>
       ) : (
-        <ul className="endpoints" aria-label="Endpoints">
+        <ul className="endpoints" aria-label={m.endpoints()}>
           {endpoints.map((e) => (
             <li key={e.id} className="card endpoint">
               <div className="endpoint-main">
                 <Link to={`/e/${e.id}`} className="endpoint-name">
-                  {e.name || 'Untitled endpoint'}
+                  {e.name || m.untitled_endpoint()}
                 </Link>
                 <code className="endpoint-url">{e.url}</code>
                 <p className="muted small">
-                  {e.callback_count} {e.callback_count === 1 ? 'request' : 'requests'}
-                  {e.last_callback_at && ` · last ${ago(e.last_callback_at)}`}
+                  {requests(e.callback_count)}
+                  {e.last_callback_at && ` · ${m.last_request({ time: ago(e.last_callback_at) })}`}
                 </p>
               </div>
               <div className="endpoint-actions">
-                <CopyButton text={e.url} label="Copy URL" />
+                <CopyButton text={e.url} label={m.copy_url()} />
                 <Link to={`/e/${e.id}`} className="btn btn-primary btn-sm">
-                  Inspect
+                  {m.inspect()}
                 </Link>
               </div>
             </li>

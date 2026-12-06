@@ -1,5 +1,7 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { ago } from '../lib/format'
+import { m } from '../lib/i18n'
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
@@ -88,7 +90,7 @@ function usePrefersReducedMotion() {
 
 /** Highlights JSON keys/strings/numbers; falls back to plain text. */
 function Body({ text }: { text: string }) {
-  if (!text) return <span className="demo-empty">(empty body)</span>
+  if (!text) return <span className="demo-empty">{m.demo_empty_body()}</span>
   if (!text.trimStart().startsWith('{')) return <>{text}</>
   const parts = text.split(/("(?:[^"\\]|\\.)*"(?=\s*:)|"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?)/g)
   return (
@@ -106,8 +108,6 @@ function Body({ text }: { text: string }) {
     </>
   )
 }
-
-const ago = (s: number) => (s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`)
 
 export function InspectorDemo() {
   const reduced = usePrefersReducedMotion()
@@ -152,7 +152,7 @@ export function InspectorDemo() {
   }
 
   return (
-    <figure className="demo" aria-label="Example: requests captured by a callmeback endpoint">
+    <figure className="demo" aria-label={m.demo_label()}>
       <div className="demo-bar">
         <span className="demo-dots" aria-hidden="true">
           <i />
@@ -165,13 +165,13 @@ export function InspectorDemo() {
             <span className="demo-url-host">{origin.replace(/^https?:\/\//, '')}</span>/c/{SAMPLE_ID}
           </code>
         </div>
-        <button type="button" className="demo-copy" onClick={copy} aria-label={copied ? 'Copied' : 'Copy endpoint URL'}>
+        <button type="button" className="demo-copy" onClick={copy} aria-label={copied ? m.copied() : m.demo_copy()}>
           {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
         </button>
       </div>
 
       <div className="demo-body">
-        <ul className="demo-list" aria-label="Received requests">
+        <ul className="demo-list" aria-label={m.received_requests()}>
           {items.map((r) => (
             <li key={r.id} className="demo-item-enter">
               <button
@@ -183,7 +183,7 @@ export function InspectorDemo() {
                 <span className={`method m-${r.method.toLowerCase()}`}>{r.method}</span>
                 <span className="demo-item-meta">
                   <span className="demo-item-type">{r.contentType === '-' ? 'no body' : r.contentType.replace('application/', '')}</span>
-                  <span className="demo-item-time">{ago(Math.max(0, Math.round((now - r.at) / 1000)))}</span>
+                  <span className="demo-item-time">{ago(new Date(r.at).toISOString(), now)}</span>
                 </span>
               </button>
             </li>
@@ -199,7 +199,7 @@ export function InspectorDemo() {
               </code>
               <span className="demo-size">{current.size}</span>
             </div>
-            <p className="demo-label">Headers</p>
+            <p className="demo-label">{m.headers()}</p>
             <dl className="demo-headers">
               {current.headers.map(([k, v]) => (
                 <div key={k}>
@@ -208,7 +208,7 @@ export function InspectorDemo() {
                 </div>
               ))}
             </dl>
-            <p className="demo-label">Body</p>
+            <p className="demo-label">{m.body()}</p>
             <pre className="demo-pre">
               <Body text={current.body} />
             </pre>

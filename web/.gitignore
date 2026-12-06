@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Paraglide: compiled from messages/ (npm run build, or the Vite plugin)
+/src/lib/paraglide
+project.inlang/cache

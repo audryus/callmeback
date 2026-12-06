@@ -31,7 +31,7 @@ test('demo inspector shows the selected request', async ({ page }) => {
 
 test('FAQ answers open on click', async ({ page }) => {
   const question = page.getByText('Who can see my requests?')
-  const answer = page.getByText(/Only you, after you sign in/)
+  const answer = page.getByText(/Anyone with your endpoint's link/)
   await expect(answer).toBeHidden()
   await question.click()
   await expect(answer).toBeVisible()
@@ -42,4 +42,16 @@ test('page never scrolls sideways', async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
   expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('each language has its page, linking to the others', async ({ page }) => {
+  await page.goto('/pt-BR/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('enviam para você')
+  await expect(page.getByRole('link', { name: 'Crie seu endpoint' }).first()).toHaveAttribute('href', '/pt-BR/signin')
+
+  await page.getByRole('link', { name: 'Deutsch' }).click()
+  await expect(page).toHaveURL(/\/de\/$/)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('dir schicken')
+  await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/')
 })

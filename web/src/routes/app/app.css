@@ -389,3 +389,7 @@
 .nav-end {
   margin-left: auto;
 }
+
+.app-foot {
+  padding-block: 24px 40px;
+}

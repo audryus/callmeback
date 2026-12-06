@@ -1,10 +1,21 @@
-/** "3 s ago", "5 min ago", "2 h ago", then the date. */
+import { getLocale } from './i18n'
+
+const units: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['second', 60],
+  ['minute', 3600],
+  ['hour', 86400],
+]
+
+/** "3 s ago", "5 min ago", "2 h ago" in the page's language, then the date. */
 export function ago(iso: string, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
-  if (s < 60) return `${s} s ago`
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
-  return new Date(iso).toLocaleDateString()
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { style: 'narrow', numeric: 'always' })
+  let size = 1
+  for (const [unit, limit] of units) {
+    if (s < limit) return rtf.format(-Math.floor(s / size), unit)
+    size = limit
+  }
+  return new Date(iso).toLocaleDateString(getLocale())
 }
 
 /** "512 B", "1.4 KB", "1.0 MB". */

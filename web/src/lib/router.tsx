@@ -3,7 +3,10 @@
 //   src/routes/+page.tsx            → /
 //   src/routes/signin/+page.tsx     → /signin
 //   src/routes/app/+layout.tsx      → wraps every page under /app (<Outlet />)
-//   src/routes/app/e/[id]/+page.tsx → /app/e/:id
+//   src/routes/e/[id]/+page.tsx     → /e/:id
+//
+// Every route also answers under a language prefix (/pt-BR/app, /de/app):
+// the prefix is the router's basename, so routes and <Link>s never carry it.
 //
 // A +page.tsx or +layout.tsx default-exports its component and may export
 // `load`, a React Router loader: it runs before the page renders, and the
@@ -11,6 +14,7 @@
 // one chunk each.
 import { createBrowserRouter, type LoaderFunction, type RouteObject } from 'react-router'
 import type { ComponentType } from 'react'
+import { basename } from './i18n'
 
 type RouteModule = { default: ComponentType; load?: LoaderFunction }
 type Importer = () => Promise<RouteModule>
@@ -63,8 +67,11 @@ function buildTree(): Node {
 
 const tree = buildTree()
 
-export const router = createBrowserRouter([
-  tree.layout
-    ? { path: '/', lazy: lazy(tree.layout), children: toRoutes(tree) }
-    : { path: '/', children: toRoutes(tree) },
-])
+export const router = createBrowserRouter(
+  [
+    tree.layout
+      ? { path: '/', lazy: lazy(tree.layout), children: toRoutes(tree) }
+      : { path: '/', children: toRoutes(tree) },
+  ],
+  { basename: basename() },
+)

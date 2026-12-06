@@ -1,11 +1,14 @@
 import { Link, Outlet, redirect, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react-router'
 import { LogOut } from 'lucide-react'
 import { Logo } from '../../components/BrandIcons'
+import { LanguageSwitch } from '../../components/LanguageSwitch'
 import { api, ApiError, type User } from '../../lib/api'
+import { m } from '../../lib/i18n'
 import './app.css'
 
 // load guards every page under /app: without a session it goes to sign-in,
-// which comes back here afterwards.
+// which comes back here afterwards. return_to is the browser's path, with
+// its language prefix: after OAuth, the backend sends the browser there.
 export async function load({ request }: LoaderFunctionArgs) {
   try {
     return await api<User>('GET', '/api/auth/me')
@@ -31,7 +34,7 @@ export default function AppLayout() {
     <>
       <header className="app-nav">
         <div className="container app-nav-inner">
-          <Link to="/app" className="brand" aria-label="Your endpoint">
+          <Link to="/app" className="brand" aria-label={m.your_endpoint()}>
             <Logo width={26} height={26} aria-hidden="true" />
             callmeback
           </Link>
@@ -40,13 +43,16 @@ export default function AppLayout() {
           </span>
           <button type="button" className="btn btn-ghost" onClick={signOut}>
             <LogOut size={16} aria-hidden="true" />
-            Sign out
+            {m.sign_out()}
           </button>
         </div>
       </header>
       <main className="container app-main">
         <Outlet />
       </main>
+      <footer className="container app-foot">
+        <LanguageSwitch />
+      </footer>
     </>
   )
 }

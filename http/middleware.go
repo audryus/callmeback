@@ -22,6 +22,19 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'self'; " +
 	"img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; " +
 	"base-uri 'self'; object-src 'none'"
 
+// permissionsPolicy turns off the browser features callmeback never uses
+// (copying an endpoint's URL needs none of them).
+const permissionsPolicy = "geolocation=(), microphone=(), camera=(), payment=(), usb=()"
+
+// strictTransportSecurity tells browsers to use HTTPS for a year. Set on
+// every response, not only on HTTPS ones as helmet does: TLS ends at the
+// proxy in front, so the server sees plain HTTP. Browsers ignore it over
+// HTTP.
+func strictTransportSecurity(c fiber.Ctx) error {
+	c.Set(fiber.HeaderStrictTransportSecurity, "max-age=31536000; includeSubDomains")
+	return c.Next()
+}
+
 // Rate limits. They are per server: with one instance, an in-memory count is
 // enough. Supabase limits email codes too; this keeps one client from
 // spending the project's quota.
@@ -38,8 +51,13 @@ func (s *Server) useMiddleware() {
 	s.app.Use(s.logRequests)
 	s.app.Use(helmet.New(helmet.Config{
 		ContentSecurityPolicy: contentSecurityPolicy,
-		HSTSMaxAge:            int((365 * 24 * time.Hour).Seconds()),
+		// The rest as waitline sets them; helmet's defaults cover nosniff,
+		// X-XSS-Protection: 0 and the Cross-Origin-* policies.
+		XFrameOptions:    "DENY",
+		ReferrerPolicy:   "strict-origin-when-cross-origin",
+		PermissionPolicy: permissionsPolicy,
 	}))
+	s.app.Use(strictTransportSecurity)
 	s.app.Use(compress.New())
 }
 

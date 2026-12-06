@@ -167,3 +167,48 @@ test('anyone with the link sees the requests but cannot change the endpoint', as
   await expect(page.getByRole('button', { name: 'Clear requests' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Get your own endpoint' })).toBeVisible()
 })
+
+test('a German visitor signs in and stays in German', async ({ page }) => {
+  let signed = false
+  await page.route('**/api/auth/me', (r) =>
+    signed ? json(r, user) : json(r, { error: { code: 'UNAUTHORIZED', message: 'no' } }, 401),
+  )
+  await page.route('**/api/auth/email', (r) => r.fulfill({ status: 204 }))
+  await page.route('**/api/auth/email/verify', (r) => {
+    signed = true
+    return json(r, user)
+  })
+  await page.route('**/api/endpoints', (r) => json(r, { endpoints: [] }))
+
+  await page.goto('/de/app')
+  await expect(page).toHaveURL(/\/de\/signin\?return_to=%2Fde%2Fapp$/)
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de')
+  await page.getByLabel('E-Mail').fill(user.email)
+  await page.getByRole('button', { name: 'Code per E-Mail senden' }).click()
+  await page.getByLabel(/Code gesendet an/).fill('12345678')
+
+  await expect(page).toHaveURL(/\/de\/app$/)
+  await expect(page.getByRole('heading', { name: 'Dein Endpoint' })).toBeVisible()
+})
+
+test('API errors are shown in the page language, not the API one', async ({ page }) => {
+  await signedIn(page, false)
+  await page.route('**/api/auth/email', (r) => r.fulfill({ status: 204 }))
+  await page.route('**/api/auth/email/verify', (r) =>
+    json(r, { error: { code: 'INVALID_CODE', message: 'The code is wrong or has expired.' } }, 401),
+  )
+  await page.goto('/pt-BR/signin')
+  await page.getByLabel('E-mail').fill(user.email)
+  await page.getByRole('button', { name: 'Enviar código por e-mail' }).click()
+  await page.getByLabel(/Código enviado para/).fill('00000000')
+  await expect(page.getByRole('alert')).toHaveText('O código está errado ou expirou.')
+})
+
+test('provider sign-in in Portuguese comes back to the Portuguese app', async ({ page }) => {
+  await signedIn(page, false)
+  await page.goto('/pt-BR/signin')
+  await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
+    'href',
+    '/api/auth/oauth/github?return_to=%2Fpt-BR%2Fapp',
+  )
+})

@@ -1,3 +1,5 @@
+import { localizeHref, m } from './i18n'
+
 // The backend's JSON API. Every call is same-origin (Vite proxies /api in
 // development), so the session cookie goes along by itself.
 
@@ -57,16 +59,44 @@ export type Callback = Omit<CallbackSummary, 'size'> & {
   remote_addr: string
 }
 
-/** Sign-in failures the backend reports as ?auth_error=<code>. */
-export const authErrors: Record<string, string> = {
-  SIGN_IN_FAILED: 'The sign-in was cancelled or failed. Try again.',
-  INVALID_CODE: 'That sign-in link expired. Start again.',
-  INTERNAL_ERROR: 'Something went wrong on our side. Try again.',
+// The API's error codes in the page's language. The API's own message, in
+// English, is the fallback for a code the frontend doesn't know yet.
+const apiMessages: Record<string, () => string> = {
+  INTERNAL_ERROR: m.api_internal_error,
+  INVALID_REQUEST: m.api_invalid_request,
+  UNAUTHORIZED: m.api_unauthorized,
+  FORBIDDEN: m.api_forbidden,
+  NOT_FOUND: m.api_not_found,
+  INVALID_CODE: m.api_invalid_code,
+  TOO_MANY_REQUESTS: m.api_too_many_requests,
+  SIGN_IN_REQUIRED: m.api_sign_in_required,
+  SIGN_IN_FAILED: m.api_sign_in_failed,
+  ENDPOINT_NOT_FOUND: m.api_endpoint_not_found,
+  CALLBACK_NOT_FOUND: m.api_callback_not_found,
+  PAYLOAD_TOO_LARGE: m.api_payload_too_large,
+  ENDPOINT_LIMIT: m.api_endpoint_limit,
 }
 
-/** The ?return_to path to land on after sign-in, if it stays on this site. Mirrors the backend's returnPath. */
+/** What to tell the user about a failed call. */
+export function errorMessage(err: unknown): string {
+  if (!(err instanceof ApiError)) return m.error_generic()
+  return apiMessages[err.code]?.() ?? err.message
+}
+
+/** A sign-in failure the backend reports as ?auth_error=<code>. */
+export function authErrorMessage(code: string): string {
+  if (code === 'INVALID_CODE') return m.auth_error_invalid_code()
+  if (code === 'INTERNAL_ERROR') return m.api_internal_error()
+  return m.api_sign_in_failed()
+}
+
+/**
+ * The ?return_to path to land on after sign-in, if it stays on this site.
+ * Mirrors the backend's returnPath. It is the browser's path, language
+ * prefix included: the backend sends the browser straight there.
+ */
 export function returnPath(p: string | null): string {
-  if (!p || !p.startsWith('/') || p.startsWith('//') || p.includes('\\')) return '/app'
+  if (!p || !p.startsWith('/') || p.startsWith('//') || p.includes('\\')) return localizeHref('/app')
   return p
 }
 

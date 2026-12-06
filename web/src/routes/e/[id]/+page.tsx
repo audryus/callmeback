@@ -3,8 +3,10 @@ import { Link, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { Logo } from '../../../components/BrandIcons'
 import { CopyButton } from '../../../components/CopyButton'
+import { LanguageSwitch } from '../../../components/LanguageSwitch'
 import { api, type Callback, type CallbackSummary, type Endpoint } from '../../../lib/api'
 import { ago, bytes, prettyBody } from '../../../lib/format'
+import { getLocale, m } from '../../../lib/i18n'
 import '../../app/app.css'
 
 // pollEvery is how often the page asks for callbacks newer than the newest
@@ -42,14 +44,14 @@ export default function Inspector() {
   }, [base, newest])
 
   async function clearAll() {
-    if (!confirm('Delete every request received by this endpoint?')) return
+    if (!confirm(m.confirm_clear())) return
     await api('DELETE', base)
     setCallbacks([])
     setSelected(null)
   }
 
   async function deleteEndpoint() {
-    if (!confirm('Delete this endpoint and its requests? Its URL stops working.')) return
+    if (!confirm(m.confirm_delete())) return
     await api('DELETE', `/api/endpoints/${endpoint.id}`)
     navigate('/app', { replace: true })
   }
@@ -60,13 +62,13 @@ export default function Inspector() {
     <>
       <header className="app-nav">
         <div className="container app-nav-inner">
-          <Link to="/" className="brand" aria-label="callmeback home">
+          <Link to="/" className="brand" aria-label={m.brand_home()}>
             <Logo width={26} height={26} aria-hidden="true" />
             callmeback
           </Link>
           {!endpoint.owner && (
             <Link to="/signin" className="btn btn-primary btn-sm nav-end">
-              Get your own endpoint
+              {m.get_your_own_endpoint()}
             </Link>
           )}
         </div>
@@ -75,25 +77,25 @@ export default function Inspector() {
         {endpoint.owner && (
           <Link to="/app" className="btn btn-ghost back">
             <ArrowLeft size={16} aria-hidden="true" />
-            Your endpoint
+            {m.your_endpoint()}
           </Link>
         )}
         <div className="page-head inspector-head">
           <div>
-            <h1>{endpoint.name || 'Untitled endpoint'}</h1>
+            <h1>{endpoint.name || m.untitled_endpoint()}</h1>
             <div className="url-row">
               <code className="endpoint-url">{endpoint.url}</code>
-              <CopyButton text={endpoint.url} label="Copy URL" />
+              <CopyButton text={endpoint.url} label={m.copy_url()} />
             </div>
           </div>
           {endpoint.owner && (
             <div className="endpoint-actions">
               <button type="button" className="btn btn-outline btn-sm" onClick={clearAll} disabled={!callbacks.length}>
-                Clear requests
+                {m.clear_requests()}
               </button>
               <button type="button" className="btn btn-danger btn-sm" onClick={deleteEndpoint}>
                 <Trash2 size={16} aria-hidden="true" />
-                Delete endpoint
+                {m.delete_endpoint()}
               </button>
             </div>
           )}
@@ -102,14 +104,14 @@ export default function Inspector() {
         {callbacks.length === 0 ? (
           <div className="card waiting">
             <p>
-              <span className="pulse" aria-hidden="true" /> Waiting for the first request…
+              <span className="pulse" aria-hidden="true" /> {m.waiting()}
             </p>
-            <p className="muted small">Send one to try it:</p>
+            <p className="muted small">{m.send_one()}</p>
             <pre className="code">{`curl -X POST ${endpoint.url} \\\n  -H 'Content-Type: application/json' \\\n  -d '{"hello":"world"}'`}</pre>
           </div>
         ) : (
           <div className="inspector">
-            <ul className="card requests" aria-label="Received requests">
+            <ul className="card requests" aria-label={m.received_requests()}>
               {callbacks.map((cb) => (
                 <li key={cb.id}>
                   <button
@@ -134,6 +136,9 @@ export default function Inspector() {
           </div>
         )}
       </main>
+      <footer className="container app-foot">
+        <LanguageSwitch />
+      </footer>
     </>
   )
 }
@@ -145,17 +150,17 @@ function Detail({ url }: { url: string }) {
     api<Callback>('GET', url).then(setCb, () => setFailed(true))
   }, [url])
 
-  if (failed) return <section className="card detail muted">This request is gone.</section>
+  if (failed) return <section className="card detail muted">{m.request_gone()}</section>
   if (!cb)
     return (
       <section className="card detail muted" aria-busy="true">
-        Loading…
+        {m.loading()}
       </section>
     )
 
   const headers = Object.entries(cb.headers).sort(([a], [b]) => a.localeCompare(b))
   return (
-    <section className="card detail" aria-label="Request detail">
+    <section className="card detail" aria-label={m.request_detail()}>
       <p className="detail-line">
         <span className={`method m-${cb.method.toLowerCase()}`}>{cb.method}</span>
         <code>
@@ -164,10 +169,10 @@ function Detail({ url }: { url: string }) {
         </code>
       </p>
       <p className="muted small">
-        {new Date(cb.received_at).toLocaleString()} · from {cb.remote_addr}
+        {m.received_from({ time: new Date(cb.received_at).toLocaleString(getLocale()), addr: cb.remote_addr })}
       </p>
 
-      <h2>Headers</h2>
+      <h2>{m.headers()}</h2>
       <dl className="headers">
         {headers.map(([k, v]) => (
           <div key={k}>
@@ -177,11 +182,13 @@ function Detail({ url }: { url: string }) {
         ))}
       </dl>
 
-      <h2>Body {cb.body_encoding === 'base64' && <span className="muted small">(binary, shown as base64)</span>}</h2>
+      <h2>
+        {m.body()} {cb.body_encoding === 'base64' && <span className="muted small">{m.body_binary()}</span>}
+      </h2>
       {cb.body ? (
         <pre className="code">{cb.body_encoding === 'utf8' ? prettyBody(cb.body, cb.content_type) : cb.body}</pre>
       ) : (
-        <p className="muted small">Empty body.</p>
+        <p className="muted small">{m.empty_body()}</p>
       )}
     </section>
   )

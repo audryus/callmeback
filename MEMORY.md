@@ -19,3 +19,6 @@
 - **Endpoints are public by link**: anyone with the ID sends to `/c/{id}` and reads at `/e/{id}`; only the owner clears/deletes. The capture URL and the inspector share one ID (user's choice; a separate read ID was not asked for).
 - **Live updates: polling every 2 s with `?after=`**. SSE/WebSocket not adopted (yet): see the options discussed on 2026-12-06.
 - **Performance work is measured**: `make bench`, `make escape`. Capture responses use a struct, lists use `[]T`; `Immutable: true` already copies `BodyRaw`, so no second copy.
+- **i18n (2026-12-06)**: Paraglide like waitline-client; English at `/`, `/pt-BR/…`, `/de/…` (user's choice over pt-BR-at-root and no-prefix). The prefix is React Router's basename. Rejected: language from the browser only (one indexable language).
+- **SEO head is filled by Go**, not prerendered: `index.html` has `<!-- seo -->` markers, Go puts in per-language title/description/canonical/hreflang/OG/JSON-LD for landings and `noindex` elsewhere. robots.txt, sitemap.xml, llms.txt are generated from `PUBLIC_URL`, so no domain is hard-coded.
+- **Security headers mirror waitline**: X-Frame-Options DENY, Referrer-Policy strict-origin-when-cross-origin, Permissions-Policy, HSTS on every response (helmet sends it only over TLS, which ends at the proxy).

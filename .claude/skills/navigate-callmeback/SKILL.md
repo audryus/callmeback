@@ -75,7 +75,8 @@ Postgres tests need `CALLMEBACK_TEST_DATABASE_URL` (skipped otherwise); Supabase
   - signed in: `GET|POST /endpoints` (POST past the limit → 409 `ENDPOINT_LIMIT`), `DELETE /endpoints/:id`, `DELETE /endpoints/:id/callbacks` (owner only, else `ENDPOINT_NOT_FOUND`)
   - public, the link is the key: `GET /endpoints/:id` (`optionalUser`: `owner` is true for its owner), `GET /endpoints/:id/callbacks` (`?after=<id>` for polling), `GET /endpoints/:id/callbacks/:cid`
   - unknown `/api/*` → 404 JSON
-- Everything else: the SPA (`index.html` fallback); `/assets/*` cached a year, immutable.
+- `GET /robots.txt`, `/sitemap.xml`, `/llms.txt`: built once from `PUBLIC_URL` and the code's limits (`http/seo.go`).
+- Everything else: the SPA. `handleSPA` (also `GET /`) serves `index.html` with the head between its `<!-- seo -->` markers filled per language: landing pages (`/`, `/pt-BR/`, `/de/`) get title, description, canonical, hreflang, Open Graph and JSON-LD; every other page gets `noindex`. `/assets/*` cached a year, immutable.
 
 ## Sessions
 
@@ -83,7 +84,7 @@ Cookie `cmb_session` (HttpOnly, Secure, SameSite=Strict, path `/api`) holds a ra
 
 ## Middleware
 
-recover → requestid → slog request log → helmet (CSP) → compress. Limiter: 5/min per IP on `POST /api/auth/email`, 120/min per endpoint on `/c/`. CSRF is the Origin check above (no csrf middleware); no CORS (same origin). Behind a proxy, configure Fiber's proxy header or every client shares one IP.
+recover → requestid → slog request log → helmet (CSP, X-Frame-Options DENY, Referrer-Policy strict-origin-when-cross-origin, Permissions-Policy) → HSTS on every response (TLS ends at the proxy, so helmet's HTTPS-only HSTS would never fire) → compress. The headers mirror waitline's. Limiter: 5/min per IP on `POST /api/auth/email`, 120/min per endpoint on `/c/`. CSRF is the Origin check above (no csrf middleware); no CORS (same origin). Behind a proxy, configure Fiber's proxy header or every client shares one IP.
 
 ## Frontend
 
@@ -94,6 +95,7 @@ recover → requestid → slog request log → helmet (CSP) → compress. Limite
 - Live updates are polling: the inspector asks `?after=<newest id>` every 2 s (`pollEvery`). No SSE or WebSocket.
 - A route file default-exports its component and may export `load` (a loader; read it with `useLoaderData`). `routes/app/+layout.tsx`'s `load` is the auth guard.
 - API calls go through `api()` in `web/src/lib/api.ts` (throws `ApiError{status, code}`); types mirror the Go responses.
+- i18n: Paraglide (like waitline-client). English at `/`, `pt-BR` and `de` under a URL prefix that is the router's `basename`, so routes and `<Link>`s never carry it. Texts in `web/messages/{locale}.json`, used as `m.key()` from `src/lib/i18n.ts`; `src/lib/paraglide` is generated (`npm run build` compiles it). Add a key to all three files. API errors are translated by `code` (`errorMessage` in `api.ts`). `return_to` is the browser's path with its prefix (the backend sends the browser there); pass it to the router through `deLocalizeHref`. Loader redirects get the basename added, so a redirect leaving the SPA (`/api/...`) must be an absolute URL. Go's head texts per language live in `http/seo.go` `locales`.
 - Styles: tokens and `.btn` in `src/index.css`, app pages in `routes/app/app.css`, landing in `src/landing/`. Green dark theme. The brand name uses `Montserrat Alt1` in capitals (`.brand`), written in lowercase in the markup.
 
 ## Performance

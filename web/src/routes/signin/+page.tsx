@@ -3,7 +3,9 @@ import { redirect, redirectDocument, useNavigate, useSearchParams, type LoaderFu
 import { ArrowLeft, Mail } from 'lucide-react'
 import { GithubIcon, GoogleIcon, Logo, MicrosoftIcon } from '../../components/BrandIcons'
 import { CodeInput } from '../../components/CodeInput'
-import { api, ApiError, authErrors, EMAIL_CODE_LENGTH, returnPath } from '../../lib/api'
+import { LanguageSwitch } from '../../components/LanguageSwitch'
+import { api, authErrorMessage, EMAIL_CODE_LENGTH, errorMessage, returnPath } from '../../lib/api'
+import { deLocalizeHref, localizeHref, m } from '../../lib/i18n'
 import '../app/app.css'
 
 const providers = [
@@ -18,17 +20,20 @@ function oauthHref(provider: string, returnTo: string): string {
 
 // load sends ?method=<provider> (from the landing page) straight to the
 // provider, and a signed-in visitor straight to where they were going.
+// returnTo is the browser's path, language prefix included; the router adds
+// its own prefix to a path, so it gets returnTo without one, and the
+// provider an absolute URL it leaves alone.
 export async function load({ request }: LoaderFunctionArgs) {
   const params = new URL(request.url).searchParams
   const returnTo = returnPath(params.get('return_to'))
   const method = params.get('method')
-  if (providers.some((p) => p.id === method)) throw redirectDocument(oauthHref(method!, returnTo))
+  if (providers.some((p) => p.id === method)) throw redirectDocument(window.location.origin + oauthHref(method!, returnTo))
   try {
     await api('GET', '/api/auth/me')
   } catch {
     return null
   }
-  throw redirect(returnTo)
+  throw redirect(deLocalizeHref(returnTo))
 }
 
 export default function SignIn() {
@@ -41,12 +46,12 @@ export default function SignIn() {
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(authError ? (authErrors[authError] ?? authErrors.SIGN_IN_FAILED) : '')
+  const [error, setError] = useState(authError ? authErrorMessage(authError) : '')
 
   const codeInput = useRef<HTMLInputElement>(null)
 
   function failed(err: unknown) {
-    setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
+    setError(errorMessage(err))
   }
 
   async function sendCode(e: FormEvent) {
@@ -69,7 +74,7 @@ export default function SignIn() {
     setError('')
     try {
       await api('POST', '/api/auth/email/verify', { email, code: full })
-      navigate(returnTo, { replace: true })
+      navigate(deLocalizeHref(returnTo), { replace: true })
     } catch (err) {
       failed(err)
       // Empty boxes, ready for another try.
@@ -81,13 +86,13 @@ export default function SignIn() {
 
   return (
     <main className="signin">
-      <a href="/" className="brand" aria-label="callmeback home">
+      <a href={localizeHref('/')} className="brand" aria-label={m.brand_home()}>
         <Logo width={28} height={28} aria-hidden="true" />
         callmeback
       </a>
       <div className="card signin-card">
-        <h1>Sign in</h1>
-        <p className="muted">No password. We email you a code, or you use an account you already have.</p>
+        <h1>{m.sign_in()}</h1>
+        <p className="muted">{m.signin_lead_page()}</p>
 
         {error && (
           <p className="alert" role="alert">
@@ -105,7 +110,7 @@ export default function SignIn() {
         >
           {!sent ? (
             <label className="field">
-              <span>Email</span>
+              <span>{m.email()}</span>
               <input
                 type="email"
                 name="email"
@@ -120,7 +125,7 @@ export default function SignIn() {
             <>
               <CodeInput
                 length={EMAIL_CODE_LENGTH}
-                label={`Code sent to ${email}`}
+                label={m.code_sent_to({ email })}
                 value={code}
                 busy={busy}
                 onChange={setCode}
@@ -129,14 +134,14 @@ export default function SignIn() {
               />
               {/* Room kept for the line, so nothing jumps when it shows. */}
               <p className="code-status" aria-live="polite">
-                {busy && 'Checking…'}
+                {busy && m.checking()}
               </p>
             </>
           )}
           {!sent && (
             <button type="submit" className="btn btn-primary" disabled={busy}>
               <Mail size={18} aria-hidden="true" />
-              Email me a code
+              {m.email_me_a_code()}
             </button>
           )}
           {sent && (
@@ -150,13 +155,13 @@ export default function SignIn() {
               }}
             >
               <ArrowLeft size={16} aria-hidden="true" />
-              Use another email
+              {m.use_another_email()}
             </button>
           )}
         </form>
 
         <p className="divider">
-          <span>or continue with</span>
+          <span>{m.or_continue_with()}</span>
         </p>
         <div className="stack">
           {providers.map(({ id, label, Icon }) => (
@@ -167,6 +172,7 @@ export default function SignIn() {
           ))}
         </div>
       </div>
+      <LanguageSwitch />
     </main>
   )
 }

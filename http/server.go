@@ -5,7 +5,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -26,6 +26,10 @@ type Server struct {
 	// and sign-in redirects are built from it.
 	PublicURL string
 
+	frontend fs.FS
+	// site is built on first use, once PublicURL is set.
+	site func() (*site, error)
+
 	Database        callmeback.Database
 	TxManager       callmeback.TxManager
 	SignInService   callmeback.SignInService
@@ -39,9 +43,11 @@ type Server struct {
 // frontend is the built React app (web.Dist()).
 func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 	s := &Server{
-		addr: addr,
-		log:  logger.With("component", "http_server"),
+		addr:     addr,
+		log:      logger.With("component", "http_server"),
+		frontend: frontend,
 	}
+	s.site = sync.OnceValues(s.buildSite)
 	s.app = fiber.New(fiber.Config{
 		AppName:      "callmeback",
 		ErrorHandler: s.handleError,
@@ -82,9 +88,17 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 	// Unknown API routes are real 404s, not the SPA.
 	api.Use(func(c fiber.Ctx) error { return fiber.ErrNotFound })
 
+	// For crawlers and language models, built from PublicURL.
+	s.app.Get("/robots.txt", s.crawlerFile("text/plain; charset=utf-8", func(st *site) []byte { return st.robots }))
+	s.app.Get("/sitemap.xml", s.crawlerFile("application/xml; charset=utf-8", func(st *site) []byte { return st.sitemap }))
+	s.app.Get("/llms.txt", s.crawlerFile("text/plain; charset=utf-8", func(st *site) []byte { return st.llms }))
+
+	// The landing page, here and not from the static files: its head is
+	// filled per language (see seo.go).
+	s.app.Get("/", s.handleSPA)
 	s.app.Use(static.New("", static.Config{
 		FS:              frontend,
-		NotFoundHandler: spaFallback(frontend),
+		NotFoundHandler: s.handleSPA,
 		ModifyResponse:  cacheAssets,
 	}))
 	return s
@@ -122,20 +136,4 @@ func (s *Server) logRequests(c fiber.Ctx) error {
 		slog.String("request_id", requestid.FromContext(c)),
 	)
 	return err
-}
-
-// spaFallback serves index.html for paths that aren't files, so the React
-// router can handle them.
-func spaFallback(frontend fs.FS) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		if strings.HasPrefix(c.Path(), "/api") {
-			return fiber.ErrNotFound
-		}
-		index, err := fs.ReadFile(frontend, "index.html")
-		if err != nil {
-			return c.Status(fiber.StatusNotFound).SendString("frontend not built: run `make build`")
-		}
-		c.Type("html")
-		return c.Status(fiber.StatusOK).Send(index)
-	}
 }
