@@ -52,6 +52,10 @@ func TestEachLanguageHasItsOwnIndexableLandingPage(t *testing.T) {
 			`<html lang="` + tt.lang + `">`, tt.title, `<link rel="canonical" href="` + tt.canonical + `" />`,
 			`hreflang="en" href="` + testPublicURL + `/"`, `hreflang="pt-BR" href="` + testPublicURL + `/pt-BR/"`,
 			`hreflang="de" href="` + testPublicURL + `/de/"`, `hreflang="x-default"`, `"@type":"WebApplication"`,
+			// Link previews need an absolute image URL; every language shares
+			// the English one.
+			`<meta property="og:image" content="` + testPublicURL + `/og.png" />`,
+			`<meta name="twitter:card" content="summary_large_image" />`,
 		} {
 			if code != 200 || !strings.Contains(page, want) {
 				t.Errorf("%s: %d, missing %s", tt.path, code, want)
@@ -119,12 +123,14 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 			t.Fatal(err)
 		}
 		for header, want := range map[string]string{
-			"X-Frame-Options":            "DENY",
-			"X-Content-Type-Options":     "nosniff",
-			"Strict-Transport-Security":  "max-age=31536000; includeSubDomains",
-			"Referrer-Policy":            "strict-origin-when-cross-origin",
-			"Permissions-Policy":         "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
-			"Cross-Origin-Opener-Policy": "same-origin",
+			"X-Frame-Options":              "DENY",
+			"X-Content-Type-Options":       "nosniff",
+			"Strict-Transport-Security":    "max-age=31536000; includeSubDomains",
+			"Referrer-Policy":              "strict-origin-when-cross-origin",
+			"Permissions-Policy":           "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
+			"Cross-Origin-Opener-Policy":   "same-origin",
+			"Cross-Origin-Resource-Policy": "same-origin",
+			"X-XSS-Protection":             "0",
 		} {
 			if got := resp.Header.Get(header); got != want {
 				t.Errorf("%s: %s = %q, want %q", path, header, got, want)
@@ -132,6 +138,10 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 		}
 		if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
 			t.Errorf("%s: CSP %q", path, csp)
+		}
+		// No other site may read these responses from a browser.
+		if acao := resp.Header.Get("Access-Control-Allow-Origin"); acao != "" {
+			t.Errorf("%s: Access-Control-Allow-Origin %q", path, acao)
 		}
 	}
 }

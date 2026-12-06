@@ -46,7 +46,7 @@ CREATE TABLE callmeback.endpoints (
 CREATE INDEX idx_endpoints_user ON callmeback.endpoints (user_id, created_at DESC);
 
 -- callbacks are the requests an endpoint received, as they arrived. The id
--- is a UUIDv7, so it sorts by arrival. Each endpoint keeps its newest 500
+-- is a UUIDv7, so it sorts by arrival. Each endpoint keeps its newest 10
 -- (MaxCallbacksPerEndpoint): CreateCallback deletes the older ones.
 CREATE TABLE callmeback.callbacks (
     id UUID PRIMARY KEY,

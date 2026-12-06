@@ -110,6 +110,9 @@ func (s *Server) landingHead(l locale) string {
 	for _, m := range [][2]string{
 		{"og:type", "website"}, {"og:site_name", "callmeback"}, {"og:title", l.title},
 		{"og:description", l.description}, {"og:url", s.home(l)}, {"og:locale", l.ogLocale},
+		// One English image for every language (web/scripts/og-image.mjs).
+		{"og:image", s.PublicURL + "/og.png"}, {"og:image:width", "1200"}, {"og:image:height", "630"},
+		{"og:image:alt", "callmeback: see exactly what other systems send you"},
 	} {
 		fmt.Fprintf(&b, "    <meta property=\"%s\" content=\"%s\" />\n", m[0], attr(m[1]))
 	}
@@ -118,7 +121,7 @@ func (s *Server) landingHead(l locale) string {
 			fmt.Fprintf(&b, "    <meta property=\"og:locale:alternate\" content=\"%s\" />\n", alt.ogLocale)
 		}
 	}
-	b.WriteString("    <meta name=\"twitter:card\" content=\"summary\" />\n")
+	b.WriteString("    <meta name=\"twitter:card\" content=\"summary_large_image\" />\n")
 	// json.Marshal escapes <, > and &, so nothing in it can end the script.
 	ld, _ := json.Marshal(map[string]any{
 		"@context": "https://schema.org", "@type": "WebApplication",

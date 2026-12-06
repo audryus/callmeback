@@ -54,7 +54,11 @@ The server refuses to start if a required variable is missing or the database do
 
 ## Languages and SEO
 
-The frontend speaks English (`/`), Portuguese (`/pt-BR/`) and German (`/de/`). Texts live in `web/messages/{locale}.json` (Paraglide); add each new key to all three. The Go server fills each page's head for its language (title, description, canonical, hreflang, Open Graph), keeps everything but the landing pages out of search, and serves `/robots.txt`, `/sitemap.xml` and `/llms.txt` built from `CALLMEBACK_PUBLIC_URL`.
+The frontend speaks English (`/`), Portuguese (`/pt-BR/`) and German (`/de/`). Texts live in `web/messages/{locale}.json` (Paraglide); add each new key to all three. The Go server fills each page's head for its language (title, description, canonical, hreflang, Open Graph), keeps everything but the landing pages out of search, and serves `/robots.txt`, `/sitemap.xml` and `/llms.txt` built from `CALLMEBACK_PUBLIC_URL`. Link previews in every language use one English image, `web/public/og.png`; regenerate it with `node web/scripts/og-image.mjs` after changing the brand or the hero copy.
+
+## Security headers
+
+Every response carries the same headers as waitline: a strict Content-Security-Policy, `X-Frame-Options: DENY`, `Strict-Transport-Security` (sent even over plain HTTP, since TLS ends at the proxy), `Referrer-Policy: strict-origin-when-cross-origin`, a `Permissions-Policy` that turns off camera, microphone, geolocation, payment and USB, `X-Content-Type-Options: nosniff`, `X-XSS-Protection: 0` and same-origin `Cross-Origin-Opener-Policy`/`Cross-Origin-Resource-Policy`. No CORS: only this site's pages can read the API.
 
 ## Project structure
 
