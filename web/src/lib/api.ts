@@ -36,6 +36,8 @@ export type Endpoint = {
   created_at: string
   callback_count: number
   last_callback_at: string | null
+  /** The signed-in user may clear and delete it; anyone with the link reads it. */
+  owner: boolean
 }
 
 export type CallbackSummary = {
@@ -67,3 +69,6 @@ export function returnPath(p: string | null): string {
   if (!p || !p.startsWith('/') || p.startsWith('//') || p.includes('\\')) return '/app'
   return p
 }
+
+/** Digits in the emailed sign-in code: Supabase's OTP length (Auth → Email). */
+export const EMAIL_CODE_LENGTH = 8

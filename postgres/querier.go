@@ -10,6 +10,8 @@ import (
 )
 
 type Querier interface {
+	// CountEndpointsByUser counts the user's endpoints.
+	CountEndpointsByUser(ctx context.Context, userID string) (int64, error)
 	// CreateEndpoint inserts an endpoint and returns its creation time.
 	CreateEndpoint(ctx context.Context, arg CreateEndpointParams) (time.Time, error)
 	// CreateSession inserts a signed-in user's session.
@@ -43,6 +45,9 @@ type Querier interface {
 	// LockSession reads a session and locks it until the transaction ends, so
 	// that simultaneous requests refresh its tokens once.
 	LockSession(ctx context.Context, id string) (LockSessionRow, error)
+	// LockUserEndpoints holds, until the transaction ends, a lock on creating
+	// endpoints for the user, so two creates can't both pass the limit check.
+	LockUserEndpoints(ctx context.Context, userID string) error
 	// TouchEndpoint records when an endpoint's newest callback arrived.
 	TouchEndpoint(ctx context.Context, arg TouchEndpointParams) error
 	// TrimCallbacks deletes an endpoint's callbacks older than its newest @keep.

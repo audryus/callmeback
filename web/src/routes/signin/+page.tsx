@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { redirect, redirectDocument, useNavigate, useSearchParams, type LoaderFunctionArgs } from 'react-router'
 import { ArrowLeft, Mail } from 'lucide-react'
 import { GithubIcon, GoogleIcon, Logo, MicrosoftIcon } from '../../components/BrandIcons'
-import { api, ApiError, authErrors, returnPath } from '../../lib/api'
+import { CodeInput } from '../../components/CodeInput'
+import { api, ApiError, authErrors, EMAIL_CODE_LENGTH, returnPath } from '../../lib/api'
 import '../app/app.css'
 
 const providers = [
@@ -42,22 +43,39 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(authError ? (authErrors[authError] ?? authErrors.SIGN_IN_FAILED) : '')
 
-  async function submit(e: FormEvent) {
+  const codeInput = useRef<HTMLInputElement>(null)
+
+  function failed(err: unknown) {
+    setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
+  }
+
+  async function sendCode(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      if (!sent) {
-        await api('POST', '/api/auth/email', { email })
-        setSent(true)
-      } else {
-        await api('POST', '/api/auth/email/verify', { email, code: code.trim() })
-        navigate(returnTo, { replace: true })
-      }
+      await api('POST', '/api/auth/email', { email })
+      setSent(true)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
+      failed(err)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function signIn(full: string) {
+    if (busy || full.length !== EMAIL_CODE_LENGTH) return
+    setBusy(true)
+    setError('')
+    try {
+      await api('POST', '/api/auth/email/verify', { email, code: full })
+      navigate(returnTo, { replace: true })
+    } catch (err) {
+      failed(err)
+      // Empty boxes, ready for another try.
+      setCode('')
+      setBusy(false)
+      codeInput.current?.focus()
     }
   }
 
@@ -77,7 +95,14 @@ export default function SignIn() {
           </p>
         )}
 
-        <form onSubmit={submit} className="stack">
+        <form
+          onSubmit={(e) => {
+            if (!sent) return sendCode(e)
+            e.preventDefault()
+            signIn(code)
+          }}
+          className="stack"
+        >
           {!sent ? (
             <label className="field">
               <span>Email</span>
@@ -92,26 +117,28 @@ export default function SignIn() {
               />
             </label>
           ) : (
-            <label className="field">
-              <span>Code sent to {email}</span>
-              <input
-                name="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6,10}"
-                minLength={6}
-                maxLength={10}
-                required
-                autoFocus
+            <>
+              <CodeInput
+                length={EMAIL_CODE_LENGTH}
+                label={`Code sent to ${email}`}
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
+                busy={busy}
+                onChange={setCode}
+                onComplete={signIn}
+                inputRef={codeInput}
               />
-            </label>
+              {/* Room kept for the line, so nothing jumps when it shows. */}
+              <p className="code-status" aria-live="polite">
+                {busy && 'Checking…'}
+              </p>
+            </>
           )}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            <Mail size={18} aria-hidden="true" />
-            {sent ? 'Sign in' : 'Email me a code'}
-          </button>
+          {!sent && (
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              <Mail size={18} aria-hidden="true" />
+              Email me a code
+            </button>
+          )}
           {sent && (
             <button
               type="button"

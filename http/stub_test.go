@@ -151,6 +151,11 @@ type memEndpoints struct {
 func (m *memEndpoints) CreateEndpoint(_ context.Context, e *callmeback.Endpoint) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, other := range m.endpoints {
+		if other.UserID == e.UserID {
+			return callmeback.ErrEndpointLimit // MaxEndpointsPerUser is 1
+		}
+	}
 	e.ID, e.CreatedAt = uuid.NewV4().String(), time.Now()
 	m.endpoints[e.ID] = e
 	return nil

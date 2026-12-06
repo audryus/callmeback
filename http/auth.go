@@ -281,6 +281,25 @@ type userKey struct{}
 // they are about to expire; if Supabase refuses (signed out elsewhere, user
 // banned or deleted), the session is deleted.
 func (s *Server) requireUser(c fiber.Ctx) error {
+	if err := s.authenticate(c); err != nil {
+		return err
+	}
+	return c.Next()
+}
+
+// optionalUser is requireUser for pages anyone may read: with a valid
+// session the user is in c.Locals, without one the request goes on
+// anonymous. A failure other than a dead session still fails the request.
+func (s *Server) optionalUser(c fiber.Ctx) error {
+	if err := s.authenticate(c); err != nil && !errors.Is(err, callmeback.ErrSignInRequired) {
+		return err
+	}
+	return c.Next()
+}
+
+// authenticate puts the session cookie's user in c.Locals, or returns
+// ErrSignInRequired.
+func (s *Server) authenticate(c fiber.Ctx) error {
 	token := c.Cookies(sessionCookie)
 	if token == "" {
 		return callmeback.ErrSignInRequired
@@ -299,7 +318,7 @@ func (s *Server) requireUser(c fiber.Ctx) error {
 		return err
 	}
 	c.Locals(userKey{}, &session.User)
-	return c.Next()
+	return nil
 }
 
 // currentSession returns the session of token, refreshed if its Supabase

@@ -2,13 +2,14 @@ package postgres
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/audryus/callmeback"
 )
 
-func createTestEndpoint(t *testing.T, s *EndpointService, userID, name string) *callmeback.Endpoint {
+func createTestEndpoint(t testing.TB, s *EndpointService, userID, name string) *callmeback.Endpoint {
 	t.Helper()
 	e := &callmeback.Endpoint{UserID: userID, Name: name}
 	if err := s.CreateEndpoint(t.Context(), e); err != nil {
@@ -17,20 +18,52 @@ func createTestEndpoint(t *testing.T, s *EndpointService, userID, name string) *
 	return e
 }
 
-func TestUserSeesOnlyTheirEndpointsNewestFirst(t *testing.T) {
+func TestUserSeesOnlyTheirEndpoints(t *testing.T) {
 	db := openTestDB(t)
 	s := NewEndpointService(db, discard())
 	ana, bob := newUser(t, db), newUser(t, db)
-	first := createTestEndpoint(t, s, ana, "stripe")
-	second := createTestEndpoint(t, s, ana, "")
+	mine := createTestEndpoint(t, s, ana, "stripe")
 	createTestEndpoint(t, s, bob, "bob's")
 
 	got, err := s.FindEndpointsByUser(t.Context(), ana)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].ID != second.ID || got[1].ID != first.ID || got[1].Name != "stripe" {
+	if len(got) != 1 || got[0].ID != mine.ID || got[0].Name != "stripe" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestFreeUserGetsOneEndpointEvenWhenCreatingAtOnce(t *testing.T) {
+	db := openTestDB(t)
+	s := NewEndpointService(db, discard())
+	ana := newUser(t, db)
+
+	const tries = 4 // pgxpool's smallest default size
+	warmPool(t, db, tries)
+	errs := make(chan error, tries)
+	start := make(chan struct{}) // all at once, to race the limit check
+	var wg sync.WaitGroup
+	for range tries {
+		wg.Go(func() {
+			<-start
+			errs <- s.CreateEndpoint(t.Context(), &callmeback.Endpoint{UserID: ana})
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	created := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			created++
+		case !errors.Is(err, callmeback.ErrEndpointLimit):
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+	if created != callmeback.MaxEndpointsPerUser {
+		t.Errorf("created %d endpoints, want %d", created, callmeback.MaxEndpointsPerUser)
 	}
 }
 

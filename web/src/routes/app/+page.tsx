@@ -35,40 +35,45 @@ export default function Endpoints() {
   return (
     <>
       <div className="page-head">
-        <h1>Your endpoints</h1>
-        <p className="muted">Point any system's callback at an endpoint URL and watch what it sends.</p>
+        <h1>Your endpoint</h1>
+        <p className="muted">
+          Point any system's callback at your endpoint URL and watch what it sends. Anyone with the link can send to it
+          and see what arrived. The free plan has one endpoint.
+        </p>
       </div>
 
-      <form className="card create" onSubmit={create}>
-        <label className="field">
-          <span>Name (optional)</span>
-          <input
-            name="name"
-            maxLength={60}
-            placeholder="Stripe staging"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          <Plus size={18} aria-hidden="true" />
-          Create endpoint
-        </button>
-        {error && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        )}
-      </form>
+      {endpoints.length === 0 && (
+        <form className="card create" onSubmit={create}>
+          <label className="field">
+            <span>Name (optional)</span>
+            <input
+              name="name"
+              maxLength={60}
+              placeholder="Stripe staging"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            <Plus size={18} aria-hidden="true" />
+            Create endpoint
+          </button>
+          {error && (
+            <p className="alert" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
 
       {endpoints.length === 0 ? (
-        <p className="empty muted">No endpoints yet. Create one above to get a URL.</p>
+        <p className="empty muted">No endpoint yet. Create it above to get a URL.</p>
       ) : (
         <ul className="endpoints" aria-label="Endpoints">
           {endpoints.map((e) => (
             <li key={e.id} className="card endpoint">
               <div className="endpoint-main">
-                <Link to={`/app/e/${e.id}`} className="endpoint-name">
+                <Link to={`/e/${e.id}`} className="endpoint-name">
                   {e.name || 'Untitled endpoint'}
                 </Link>
                 <code className="endpoint-url">{e.url}</code>
@@ -79,7 +84,7 @@ export default function Endpoints() {
               </div>
               <div className="endpoint-actions">
                 <CopyButton text={e.url} label="Copy URL" />
-                <Link to={`/app/e/${e.id}`} className="btn btn-primary btn-sm">
+                <Link to={`/e/${e.id}`} className="btn btn-primary btn-sm">
                   Inspect
                 </Link>
               </div>

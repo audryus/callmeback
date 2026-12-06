@@ -321,3 +321,71 @@
     opacity: 0.3;
   }
 }
+
+/* ---------- email code (CodeInput) ---------- */
+.code-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+.code-boxes {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.code-box {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-width: 0;
+  max-width: 44px;
+  height: 56px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  color: var(--fg);
+  font: 800 24px var(--sans);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease), color 150ms var(--ease);
+}
+.code-box[data-gap] {
+  margin-left: 12px;
+}
+.code-box.filled {
+  border-color: var(--border-strong);
+}
+.code-box.next {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.code-box.busy {
+  border-color: var(--accent-line);
+  color: var(--fg-subtle);
+}
+.code-boxes input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: text;
+  font-size: 16px;
+}
+/* The real input is invisible: its focus ring shows on the boxes instead. */
+.code-boxes input:focus-visible {
+  outline: none;
+}
+.code-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+.nav-end {
+  margin-left: auto;
+}

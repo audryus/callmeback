@@ -182,6 +182,7 @@ html {
   background: var(--card-2);
 }
 .btn-ghost {
+  background: transparent;
   color: var(--fg-muted);
   min-height: 40px;
   padding: 0 12px;

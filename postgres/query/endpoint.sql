@@ -26,3 +26,12 @@ ORDER BY e.created_at DESC, e.id;
 -- name: DeleteEndpoint :execrows
 DELETE FROM callmeback.endpoints
 WHERE id = $1 AND user_id = $2;
+
+-- LockUserEndpoints holds, until the transaction ends, a lock on creating
+-- endpoints for the user, so two creates can't both pass the limit check.
+-- name: LockUserEndpoints :exec
+SELECT pg_advisory_xact_lock(hashtextextended('callmeback.endpoints:' || @user_id::text, 0));
+
+-- CountEndpointsByUser counts the user's endpoints.
+-- name: CountEndpointsByUser :one
+SELECT count(*) FROM callmeback.endpoints WHERE user_id = @user_id::uuid;

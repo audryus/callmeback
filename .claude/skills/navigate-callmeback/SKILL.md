@@ -1,6 +1,6 @@
 ---
 name: navigate-callmeback
-description: Map of the callmeback repo - where things live, commands, architecture (Go root package + http/postgres/supabase, React file routes), how sqlc, goose, transactions, errors, routes, middleware and sessions work, and the product rules. Use before adding or changing a query, migration, service, handler, route, error, config value, frontend page or test, or to explain or test code in this repo.
+description: Map of the callmeback repo - where things live, commands, architecture (Go root package + http/postgres/supabase, React file routes), how sqlc, goose, transactions, errors, routes, middleware, sessions, benchmarks and escape analysis work, Fiber's buffer-reuse rules, and the product rules. Use before adding or changing a query, migration, service, handler, route, error, config value, frontend page or test, before touching a hot path (capture, polling), or to explain, test or benchmark code in this repo.
 ---
 
 # Navigating callmeback
@@ -24,6 +24,8 @@ callmeback gives a signed-in user URLs (`PUBLIC_URL/c/{uuid}`) that catch callba
 | A page | `web/src/routes/**/+page.tsx` | see [Frontend](#frontend) |
 | Go tests | `http/*_test.go` (stubs in `stub_test.go`), `postgres/*_test.go` | `make test` |
 | e2e tests | `web/e2e/*.spec.ts` | `make test-web`; they mock `/api` with `page.route` |
+| Full-stack e2e | `web/e2e-stack/*.spec.ts` (`playwright.stack.config.ts`) | `make test-stack`: real binary on the test database, seeds with `psql` |
+| A hot path (capture, polling, callback view) | `http/capture.go`, `http/endpoint.go`, `postgres/callback.go` | `make bench` before and after, `make escape`, see [Performance](#performance) |
 
 ## Guiding principle
 
@@ -36,7 +38,10 @@ make install          # Go modules, npm packages, Playwright Chromium; .env from
 make dev              # API :8080 + Vite :5173 (proxies /api and /c/)
 make air              # API alone with hot reload (air, .air.toml); pair with make dev-web
 make build            # web/dist + bin/callmeback with it embedded
-make test             # Go (race) + Playwright desktop and mobile
+make test             # Go (race) + Playwright mocked (desktop, mobile) + full stack
+make test-stack       # Playwright on the real binary + test database: POST /c/, see it in the inspector
+make bench            # Go benchmarks with -benchmem; BENCH=Capture to pick
+make escape           # escape analysis of our code (go build -gcflags=-m), sqlc output left out
 make lint             # go vet + oxlint
 make sqlc             # regenerate postgres/*.sql.go after query or migration changes
 make migrate          # apply migrations with the binary's embedded copy
@@ -64,10 +69,11 @@ Postgres tests need `CALLMEBACK_TEST_DATABASE_URL` (skipped otherwise); Supabase
 ## Routes
 
 - `ANY /c/:id` and `/c/:id/*`: capture, open to any origin, no auth. Unknown or malformed id → 404.
-- `/api` (Origin must be `PUBLIC_URL`, see `crossOriginProtection`):
+- `/api` (state-changing requests must come from `PUBLIC_URL`, see `crossOriginProtection`):
   - `GET /health`
   - `POST /auth/email`, `POST /auth/email/verify` (email OTP), `GET /auth/oauth/:provider` (github, google, microsoft) → Supabase → `GET /auth/callback`, `POST /auth/signout`, `GET /auth/me`
-  - `GET|POST /endpoints`, `GET|DELETE /endpoints/:id`, `GET|DELETE /endpoints/:id/callbacks` (`?after=<id>` for polling), `GET /endpoints/:id/callbacks/:cid`
+  - signed in: `GET|POST /endpoints` (POST past the limit → 409 `ENDPOINT_LIMIT`), `DELETE /endpoints/:id`, `DELETE /endpoints/:id/callbacks` (owner only, else `ENDPOINT_NOT_FOUND`)
+  - public, the link is the key: `GET /endpoints/:id` (`optionalUser`: `owner` is true for its owner), `GET /endpoints/:id/callbacks` (`?after=<id>` for polling), `GET /endpoints/:id/callbacks/:cid`
   - unknown `/api/*` → 404 JSON
 - Everything else: the SPA (`index.html` fallback); `/assets/*` cached a year, immutable.
 
@@ -83,15 +89,39 @@ recover → requestid → slog request log → helmet (CSP) → compress. Limite
 
 `web/`: React 19 + TS + Vite, embedded via `web/embed.go`. SvelteKit-style file routes on React Router (`web/src/lib/router.tsx`):
 
-- `routes/+page.tsx` → `/`; `routes/app/e/[id]/+page.tsx` → `/app/e/:id`; `+layout.tsx` wraps its folder with `<Outlet />`.
+- `routes/+page.tsx` → `/`; `routes/e/[id]/+page.tsx` → `/e/:id` (the public inspector); `+layout.tsx` wraps its folder with `<Outlet />`.
+- `/app` (behind the auth guard) lists the user's endpoint; `/e/:id` is outside it, so anyone with the link opens it, and shows clear/delete only when `owner`.
+- Live updates are polling: the inspector asks `?after=<newest id>` every 2 s (`pollEvery`). No SSE or WebSocket.
 - A route file default-exports its component and may export `load` (a loader; read it with `useLoaderData`). `routes/app/+layout.tsx`'s `load` is the auth guard.
 - API calls go through `api()` in `web/src/lib/api.ts` (throws `ApiError{status, code}`); types mirror the Go responses.
 - Styles: tokens and `.btn` in `src/index.css`, app pages in `routes/app/app.css`, landing in `src/landing/`. Green dark theme. The brand name uses `Montserrat Alt1` in capitals (`.brand`), written in lowercase in the markup.
 
+## Performance
+
+We want fast **and** simple code: measure, don't guess, and keep a change only if the numbers move and the code stays plain.
+
+- Benchmarks: `http/bench_test.go` (handlers through `app.Handler()` with a `fasthttp.RequestCtx`, no network) and `postgres/bench_test.go` (real test database, round trips included). Run `make bench BENCH=X` before and after a change on a hot path, and compare ns/op, B/op and allocs/op (`-count 3`; benchstat if installed).
+- `make escape` lists what moves to the heap. On a hot path, prefer a struct to `fiber.Map` for responses, `[]T` to `[]*T` for lists, and no needless copies. Some escapes are the point (the stored callback); leave those alone.
+- Baselines on 2026-12-06 (Ryzen 5 8500G): capture of a 1 KiB body ~2.5 µs, 23 allocs; 64 KiB ~10 µs with one body-sized allocation. A DB capture (insert + touch + trim tx) ~2 ms over the homelab network, an empty poll ~0.2 ms.
+
+### Fiber reuses its buffers
+
+Fiber (fasthttp) reuses a request's memory for the next one. Anything kept after the handler returns must be a copy, or stored data changes under us.
+
+- `Immutable: true` (in `NewServer`) makes `c.Params`, `c.Get`, `c.Query`, `c.Cookies`, `c.GetReqHeaders` **and `c.BodyRaw()`** return copies. Don't copy again (the extra `append` doubled capture memory).
+- Raw fasthttp accessors (`c.Request().URI().QueryString()`, `c.Request().Header.Peek`) are **not** covered: wrap them in `string(...)` or copy the bytes.
+- `TestStoredBodySurvivesTheNextRequest` guards body, path, query and headers; it fails if a copy goes missing. Keep it when changing capture.
+
+### Race tests
+
+`make test` runs Go with `-race`. Concurrency tests: `TestConcurrentCallbacksAreStoredIntact` (http), `TestConcurrentCallbacksKeepTheLimit` and `TestFreeUserGetsOneEndpointEvenWhenCreatingAtOnce` (postgres). A race test against Postgres must call `warmPool` and release goroutines together from a closed channel: otherwise connections open one by one and nothing races (the endpoint-limit test passed without its lock until it did).
+
 ## Product rules
 
+- Free plan (the only one): **one endpoint per user** (`MaxEndpointsPerUser`), enforced in `postgres.CreateEndpoint` under a per-user advisory lock, so concurrent creates can't pass it.
+- **An endpoint is public:** anyone with its ID may send to `/c/{id}` and read what arrived at `/e/{id}`. No API key, no auth. The capture URL and the inspector share the ID, so whoever has one can use both.
 - Endpoint IDs are UUIDv4 (unguessable); callback IDs are UUIDv7 (time ordered, so `after=` polling works).
 - Bodies up to 1 MiB (larger → 413); an endpoint keeps its newest 500 callbacks.
-- Only the owner reads or deletes an endpoint; another user's endpoint answers `ENDPOINT_NOT_FOUND`, never 403.
+- Only the owner clears or deletes an endpoint; for anyone else those answer `ENDPOINT_NOT_FOUND`.
 - Bodies are stored as sent; non-UTF-8 bodies are returned base64 with `body_encoding`.
 - Sessions last 30 days. Sign-in only by email code or GitHub/Google/Microsoft; no passwords.

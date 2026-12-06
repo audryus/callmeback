@@ -6,8 +6,8 @@
 **callmeback** gives you a URL that catches callbacks. Sign in, create an endpoint (`/c/{uuid}`), paste its URL into any system that sends callbacks or webhooks, and see every request that arrives: method, headers, query string and body.
 
 - 🔑 **Sign in**: one-time code by email, or GitHub, Google or Microsoft, through Supabase Auth. No passwords.
-- 🔗 **Endpoints**: each one is a random UUID, so nobody can guess it. Make one per integration or environment.
-- 🔎 **Inspect**: every request sent to the endpoint is stored and shown exactly as it arrived. Only the owner can read it.
+- 🔗 **Endpoint**: a random UUID, so nobody can guess it. The free plan has one.
+- 🔎 **Inspect**: every request sent to the endpoint is stored and shown exactly as it arrived, at `/e/{uuid}`. The link is the key: anyone who has it can send and see requests, with no API key. Only the owner can clear or delete it.
 
 > **Status:** early but working: sign-in, endpoints, the `/c/{uuid}` capture route and the request inspector are in place.
 
@@ -22,7 +22,9 @@ make install      # Go modules, npm packages, Playwright's Chromium; creates .en
 make dev          # Go API on :8080 + Vite on http://localhost:5173 (proxies /api and /c/), live reload
 make build        # frontend build + bin/callmeback with the frontend embedded
 make run          # build, then serve the binary
-make test         # Go tests (race) + Playwright e2e (desktop and mobile)
+make test         # Go tests (race) + Playwright e2e (desktop and mobile) + full stack
+make bench        # Go benchmarks with allocations
+make escape       # escape analysis: what our code moves to the heap
 make lint         # go vet + oxlint
 make air          # Go API only, rebuilt and restarted on every .go/.sql change
 make deps         # goose, sqlc and air CLIs
@@ -66,7 +68,7 @@ web/                     React app (Vite); embed.go embeds web/dist
   e2e/                   Playwright tests
 ```
 
-Routes under `/api` are the JSON API (auth, endpoints, callbacks). Unknown `/api/...` paths return 404. `/c/{uuid}` captures any method, from anywhere: bodies up to 1 MiB, newest 500 per endpoint. Every other path serves the React app, so client-side routes work on reload.
+Routes under `/api` are the JSON API (auth, endpoints, callbacks). The inspector polls for new requests every 2 seconds. Unknown `/api/...` paths return 404. `/c/{uuid}` captures any method, from anywhere: bodies up to 1 MiB, newest 500 per endpoint. Every other path serves the React app, so client-side routes work on reload.
 
 ### Supabase setup
 

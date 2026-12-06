@@ -25,18 +25,27 @@ func NewEndpointService(db *DB, logger *slog.Logger) *EndpointService {
 }
 
 // CreateEndpoint stores e with a new random ID: a UUIDv4, as the ID is the
-// only secret of its URL.
+// only secret of its URL. It refuses one past MaxEndpointsPerUser.
 func (s *EndpointService) CreateEndpoint(ctx context.Context, e *callmeback.Endpoint) error {
-	e.ID = uuid.NewV4().String()
-	createdAt, err := New(s.db.Acquire(ctx)).CreateEndpoint(ctx, CreateEndpointParams{
-		ID:     e.ID,
-		UserID: e.UserID,
-		Name:   e.Name,
+	err := NewTxManager(s.db).Within(ctx, func(ctx context.Context) error {
+		q := New(s.db.Acquire(ctx))
+		if err := q.LockUserEndpoints(ctx, e.UserID); err != nil {
+			return err
+		}
+		n, err := q.CountEndpointsByUser(ctx, e.UserID)
+		if err != nil {
+			return err
+		}
+		if n >= callmeback.MaxEndpointsPerUser {
+			return callmeback.ErrEndpointLimit
+		}
+		e.ID = uuid.NewV4().String()
+		e.CreatedAt, err = q.CreateEndpoint(ctx, CreateEndpointParams{ID: e.ID, UserID: e.UserID, Name: e.Name})
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	e.CreatedAt = createdAt
 	s.logger.InfoContext(ctx, "endpoint created",
 		slog.String("endpoint_id", e.ID), slog.String("user_id", e.UserID))
 	return nil

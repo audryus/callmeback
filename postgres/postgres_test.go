@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"sync"
 	"testing"
 	"uuid"
 
@@ -17,7 +18,7 @@ import (
 // migrates it; the test is skipped when it's unset. It never reads
 // CALLMEBACK_DATABASE_URL, so tests can't reach the app's data by accident.
 // Tests create rows for random users and remove them (see newUser).
-func openTestDB(t *testing.T) *DB {
+func openTestDB(t testing.TB) *DB {
 	t.Helper()
 	url := os.Getenv("CALLMEBACK_TEST_DATABASE_URL")
 	if url == "" {
@@ -41,7 +42,7 @@ func openTestDB(t *testing.T) *DB {
 
 // newUser returns a random user ID whose endpoints and sessions are deleted
 // when the test ends.
-func newUser(t *testing.T, db *DB) string {
+func newUser(t testing.TB, db *DB) string {
 	t.Helper()
 	id := uuid.NewV4().String()
 	t.Cleanup(func() {
@@ -53,6 +54,16 @@ func newUser(t *testing.T, db *DB) string {
 }
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// warmPool opens n connections, so that n goroutines started next really run
+// their queries at once instead of waiting for connections to open.
+func warmPool(t testing.TB, db *DB, n int) {
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() { db.pool.Exec(t.Context(), "SELECT pg_sleep(0.05)") })
+	}
+	wg.Wait()
+}
 
 // stubTx records whether Within committed or rolled back. Other pgx.Tx
 // methods panic if called.

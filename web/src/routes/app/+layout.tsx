@@ -31,7 +31,7 @@ export default function AppLayout() {
     <>
       <header className="app-nav">
         <div className="container app-nav-inner">
-          <Link to="/app" className="brand" aria-label="Your endpoints">
+          <Link to="/app" className="brand" aria-label="Your endpoint">
             <Logo width={26} height={26} aria-hidden="true" />
             callmeback
           </Link>

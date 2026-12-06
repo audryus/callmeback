@@ -7,12 +7,19 @@ import (
 	"unicode/utf8"
 )
 
-// MaxEndpointName is the longest endpoint name, in characters.
-const MaxEndpointName = 60
+const (
+	// MaxEndpointName is the longest endpoint name, in characters.
+	MaxEndpointName = 60
+
+	// MaxEndpointsPerUser is how many endpoints a user may have: the free
+	// plan's one, the only plan so far.
+	MaxEndpointsPerUser = 1
+)
 
 // Endpoint is a URL that captures callbacks: PublicURL + "/c/" + ID. Its ID
-// is a random UUID (v4), so nobody can guess it; it is the only thing that
-// protects who may send to it. Only its owner reads what arrived.
+// is a random UUID (v4), so nobody can guess it. The ID is the link: anyone
+// who has it may send to the endpoint and read what arrived. Only its owner
+// clears or deletes it.
 type Endpoint struct {
 	ID        string
 	UserID    string
@@ -36,7 +43,8 @@ func ValidateEndpointName(name string) (string, error) {
 
 // EndpointService stores the endpoints.
 type EndpointService interface {
-	// CreateEndpoint stores e, setting its ID and CreatedAt.
+	// CreateEndpoint stores e, setting its ID and CreatedAt. Returns
+	// ErrEndpointLimit if e.UserID already has MaxEndpointsPerUser.
 	CreateEndpoint(ctx context.Context, e *Endpoint) error
 
 	// FindEndpoint returns the endpoint id, or ErrEndpointNotFound. It does

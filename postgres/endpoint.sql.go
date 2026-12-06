@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+const countEndpointsByUser = `-- name: CountEndpointsByUser :one
+SELECT count(*) FROM callmeback.endpoints WHERE user_id = $1::uuid
+`
+
+// CountEndpointsByUser counts the user's endpoints.
+func (q *Queries) CountEndpointsByUser(ctx context.Context, userID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countEndpointsByUser, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createEndpoint = `-- name: CreateEndpoint :one
 INSERT INTO callmeback.endpoints (id, user_id, name)
 VALUES ($1, $2, $3)
@@ -126,4 +138,15 @@ func (q *Queries) ListEndpointsByUser(ctx context.Context, userID string) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUserEndpoints = `-- name: LockUserEndpoints :exec
+SELECT pg_advisory_xact_lock(hashtextextended('callmeback.endpoints:' || $1::text, 0))
+`
+
+// LockUserEndpoints holds, until the transaction ends, a lock on creating
+// endpoints for the user, so two creates can't both pass the limit check.
+func (q *Queries) LockUserEndpoints(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, lockUserEndpoints, userID)
+	return err
 }

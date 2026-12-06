@@ -72,11 +72,12 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 
 	api.Get("/endpoints", s.requireUser, s.handleListEndpoints)
 	api.Post("/endpoints", s.requireUser, s.handleCreateEndpoint)
-	api.Get("/endpoints/:id", s.requireUser, s.handleGetEndpoint)
+	// Reading an endpoint needs only its link; changing it needs its owner.
+	api.Get("/endpoints/:id", s.optionalUser, s.handleGetEndpoint)
 	api.Delete("/endpoints/:id", s.requireUser, s.handleDeleteEndpoint)
-	api.Get("/endpoints/:id/callbacks", s.requireUser, s.handleListCallbacks)
+	api.Get("/endpoints/:id/callbacks", s.handleListCallbacks)
 	api.Delete("/endpoints/:id/callbacks", s.requireUser, s.handleDeleteCallbacks)
-	api.Get("/endpoints/:id/callbacks/:cid", s.requireUser, s.handleGetCallback)
+	api.Get("/endpoints/:id/callbacks/:cid", s.handleGetCallback)
 
 	// Unknown API routes are real 404s, not the SPA.
 	api.Use(func(c fiber.Ctx) error { return fiber.ErrNotFound })

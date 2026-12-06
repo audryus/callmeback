@@ -16,6 +16,7 @@ const (
 	CodeEndpointNotFound = "ENDPOINT_NOT_FOUND"
 	CodeCallbackNotFound = "CALLBACK_NOT_FOUND"
 	CodePayloadTooLarge  = "PAYLOAD_TOO_LARGE"
+	CodeEndpointLimit    = "ENDPOINT_LIMIT"
 )
 
 // Error is an application error. Code is machine-readable and Message is safe
@@ -44,4 +45,5 @@ var (
 	ErrEndpointNotFound = &Error{CodeEndpointNotFound, "This endpoint doesn't exist."}
 	ErrCallbackNotFound = &Error{CodeCallbackNotFound, "This callback doesn't exist."}
 	ErrPayloadTooLarge  = &Error{CodePayloadTooLarge, "The body is larger than 1 MiB."}
+	ErrEndpointLimit    = &Error{CodeEndpointLimit, "The free plan has one endpoint. Delete it to create another."}
 )

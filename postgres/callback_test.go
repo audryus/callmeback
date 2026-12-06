@@ -3,6 +3,7 @@ package postgres
 import (
 	"errors"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -29,9 +30,26 @@ func createTestCallback(t *testing.T, s *CallbackService, endpointID string, at 
 	return c
 }
 
-func testEndpoint(t *testing.T, db *DB) *callmeback.Endpoint {
+func testEndpoint(t testing.TB, db *DB) *callmeback.Endpoint {
 	t.Helper()
 	return createTestEndpoint(t, NewEndpointService(db, discard()), newUser(t, db), "")
+}
+
+// fillEndpoint stores n callbacks in endpointID in one statement, oldest
+// first, and returns their IDs.
+func fillEndpoint(t testing.TB, db *DB, endpointID string, n int) []string {
+	t.Helper()
+	ids := make([]string, n)
+	for i := range ids {
+		ids[i] = uuid.NewV7().String()
+	}
+	_, err := db.pool.Exec(t.Context(), `
+		INSERT INTO callmeback.callbacks (id, endpoint_id, method, path, query, headers, body, content_type, remote_addr, received_at)
+		SELECT id, $2, 'POST', '', '', '{}', '', '', '', now() FROM unnest($1::uuid[]) id`, ids, endpointID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ids
 }
 
 func TestCallbackIsStoredExactlyAsItArrived(t *testing.T) {
@@ -99,17 +117,8 @@ func TestEndpointKeepsOnlyItsNewestCallbacks(t *testing.T) {
 	s := NewCallbackService(db)
 	e := testEndpoint(t, db)
 
-	// Fill the endpoint in one statement, then let CreateCallback trim it.
-	ids := make([]string, callmeback.MaxCallbacksPerEndpoint)
-	for i := range ids {
-		ids[i] = uuid.NewV7().String()
-	}
-	_, err := db.pool.Exec(t.Context(), `
-		INSERT INTO callmeback.callbacks (id, endpoint_id, method, path, query, headers, body, content_type, remote_addr, received_at)
-		SELECT id, $2, 'POST', '', '', '{}', '', '', '', now() FROM unnest($1::uuid[]) id`, ids, e.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Fill the endpoint, then let CreateCallback trim it.
+	ids := fillEndpoint(t, db, e.ID, callmeback.MaxCallbacksPerEndpoint)
 	newest := createTestCallback(t, s, e.ID, time.Now())
 
 	var n int
@@ -135,5 +144,41 @@ func TestClearingAnEndpointDeletesAllItsCallbacks(t *testing.T) {
 	}
 	if got, err := s.FindCallbacks(t.Context(), callmeback.CallbackFilter{EndpointID: e.ID}); err != nil || len(got) != 0 {
 		t.Errorf("got %d, %v", len(got), err)
+	}
+}
+
+// Senders racing on one endpoint, at the limit: every callback is stored
+// or trimmed, never lost to an error, and the endpoint ends with exactly
+// MaxCallbacksPerEndpoint.
+func TestConcurrentCallbacksKeepTheLimit(t *testing.T) {
+	db := openTestDB(t)
+	s := NewCallbackService(db)
+	e := testEndpoint(t, db)
+	fillEndpoint(t, db, e.ID, callmeback.MaxCallbacksPerEndpoint)
+
+	const senders = 4 // pgxpool's smallest default size
+	warmPool(t, db, senders)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range senders * 5 {
+		wg.Go(func() {
+			<-start
+			c := &callmeback.Callback{EndpointID: e.ID, Method: "POST", Body: []byte("{}"), ReceivedAt: time.Now()}
+			if err := s.CreateCallback(t.Context(), c); err != nil {
+				t.Errorf("create: %v", err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	var n int
+	db.pool.QueryRow(t.Context(), `SELECT count(*) FROM callmeback.callbacks WHERE endpoint_id = $1`, e.ID).Scan(&n)
+	if n != callmeback.MaxCallbacksPerEndpoint {
+		t.Errorf("%d callbacks, want %d", n, callmeback.MaxCallbacksPerEndpoint)
+	}
+	got, err := NewEndpointService(db, discard()).FindEndpoint(t.Context(), e.ID)
+	if err != nil || got.LastCallbackAt == nil {
+		t.Errorf("last arrival not recorded: %+v, %v", got, err)
 	}
 }

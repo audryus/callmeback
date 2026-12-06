@@ -10,11 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/valyala/fasthttp"
 
 	"github.com/audryus/callmeback"
 )
@@ -118,5 +121,73 @@ func TestBodyOver1MiBIsRefusedBeforeItIsRead(t *testing.T) {
 	exact := bytes.Repeat([]byte("a"), callmeback.MaxCallbackBody)
 	if resp := ts.do(t, httptest.NewRequest("POST", "/c/"+e.ID, bytes.NewReader(exact))); resp.StatusCode != 200 {
 		t.Errorf("exactly 1 MiB: %d", resp.StatusCode)
+	}
+}
+
+// Fiber reuses a connection's buffers for its next request: nothing stored
+// from a callback (body, path, query, headers) may change when the next one
+// arrives.
+func TestStoredBodySurvivesTheNextRequest(t *testing.T) {
+	ts := newTestServer(stubDB{})
+	e := ts.createEndpoint(t, ts.signIn(t, "ana@example.com"), "")
+	handler := ts.app.Handler()
+
+	var ctx fasthttp.RequestCtx // one connection, two requests
+	for _, r := range []struct{ path, sig, body string }{
+		{"/first?n=1111", "sig-1111", `{"first":1111}`},
+		{"/other?n=2222", "sig-2222", `{"other":2222}`},
+	} {
+		ctx.Request.Reset()
+		ctx.Response.Reset()
+		ctx.Request.Header.SetMethod("POST")
+		ctx.Request.SetRequestURI("/c/" + e.ID + r.path)
+		ctx.Request.Header.Set("X-Signature", r.sig)
+		ctx.Request.SetBodyString(r.body)
+		handler(&ctx)
+		if ctx.Response.StatusCode() != 200 {
+			t.Fatalf("capture: %d %s", ctx.Response.StatusCode(), ctx.Response.Body())
+		}
+	}
+	stored := ts.endpoints.callbacks[e.ID]
+	if len(stored) != 2 {
+		t.Fatalf("stored %d callbacks", len(stored))
+	}
+	first := stored[0]
+	if string(first.Body) != `{"first":1111}` || first.Path != "/first" || first.Query != "n=1111" ||
+		!reflect.DeepEqual(first.Headers["X-Signature"], []string{"sig-1111"}) {
+		t.Errorf("first callback is now %s %s?%s %v", first.Body, first.Path, first.Query, first.Headers["X-Signature"])
+	}
+}
+
+// Many senders at once, under -race: every callback is stored whole, with
+// its own body and headers.
+func TestConcurrentCallbacksAreStoredIntact(t *testing.T) {
+	ts := newTestServer(stubDB{})
+	e := ts.createEndpoint(t, ts.signIn(t, "ana@example.com"), "")
+
+	const senders = 50
+	var wg sync.WaitGroup
+	for i := range senders {
+		wg.Go(func() {
+			req := request("POST", "/c/"+e.ID, fmt.Sprintf(`{"n":%d}`, i), "")
+			req.Header.Set("X-N", strconv.Itoa(i))
+			if resp := ts.do(t, req); resp.StatusCode != 200 {
+				t.Errorf("sender %d: %d %s", i, resp.StatusCode, resp.body)
+			}
+		})
+	}
+	wg.Wait()
+
+	seen := map[string]bool{}
+	for _, cb := range ts.endpoints.callbacks[e.ID] {
+		n := cb.Headers["X-N"]
+		if len(n) != 1 || string(cb.Body) != `{"n":`+n[0]+`}` {
+			t.Errorf("header %v with body %q", n, cb.Body)
+			continue
+		}
+		seen[n[0]] = true
+	}
+	if len(seen) != senders {
+		t.Errorf("stored %d distinct callbacks, want %d", len(seen), senders)
 	}
 }

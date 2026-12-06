@@ -19,10 +19,13 @@ type endpointResponse struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	CallbackCount  int64      `json:"callback_count"`
 	LastCallbackAt *time.Time `json:"last_callback_at"`
+	Owner          bool       `json:"owner"` // the signed-in user may clear and delete it
 }
 
-func (s *Server) endpointResponse(e *callmeback.Endpoint) *endpointResponse {
+func (s *Server) endpointResponse(c fiber.Ctx, e *callmeback.Endpoint) *endpointResponse {
+	user := userFrom(c)
 	return &endpointResponse{
+		Owner:          user != nil && user.ID == e.UserID,
 		ID:             e.ID,
 		Name:           e.Name,
 		URL:            s.PublicURL + capturePrefix + e.ID,
@@ -66,7 +69,7 @@ func (s *Server) handleListEndpoints(c fiber.Ctx) error {
 	}
 	out := make([]*endpointResponse, len(endpoints))
 	for i, e := range endpoints {
-		out[i] = s.endpointResponse(e)
+		out[i] = s.endpointResponse(c, e)
 	}
 	return c.JSON(fiber.Map{"endpoints": out})
 }
@@ -90,16 +93,16 @@ func (s *Server) handleCreateEndpoint(c fiber.Ctx) error {
 	if err := s.EndpointService.CreateEndpoint(c.Context(), e); err != nil {
 		return err
 	}
-	return c.Status(fiber.StatusCreated).JSON(s.endpointResponse(e))
+	return c.Status(fiber.StatusCreated).JSON(s.endpointResponse(c, e))
 }
 
-// handleGetEndpoint returns one of the user's endpoints.
+// handleGetEndpoint returns an endpoint to anyone with its link.
 func (s *Server) handleGetEndpoint(c fiber.Ctx) error {
-	e, err := s.ownEndpoint(c)
+	e, err := s.endpoint(c)
 	if err != nil {
 		return err
 	}
-	return c.JSON(s.endpointResponse(e))
+	return c.JSON(s.endpointResponse(c, e))
 }
 
 // handleDeleteEndpoint deletes one of the user's endpoints and its
@@ -117,9 +120,9 @@ func (s *Server) handleDeleteEndpoint(c fiber.Ctx) error {
 
 // handleListCallbacks returns an endpoint's callbacks, newest first, at most
 // MaxCallbacksPage. With ?after=<callback id>, only the newer ones: the
-// frontend polls with the newest it has.
+// frontend polls with the newest it has. Anyone with the link may read them.
 func (s *Server) handleListCallbacks(c fiber.Ctx) error {
-	e, err := s.ownEndpoint(c)
+	e, err := s.endpoint(c)
 	if err != nil {
 		return err
 	}
@@ -134,9 +137,9 @@ func (s *Server) handleListCallbacks(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	out := make([]*callbackSummaryResponse, len(callbacks))
+	out := make([]callbackSummaryResponse, len(callbacks)) // one allocation, not one per item
 	for i, cb := range callbacks {
-		out[i] = &callbackSummaryResponse{
+		out[i] = callbackSummaryResponse{
 			ID:          cb.ID,
 			Method:      cb.Method,
 			Path:        cb.Path,
@@ -149,10 +152,10 @@ func (s *Server) handleListCallbacks(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"callbacks": out})
 }
 
-// handleGetCallback returns one callback of one of the user's endpoints,
-// with its headers and body.
+// handleGetCallback returns one callback of an endpoint, with its headers
+// and body, to anyone with the endpoint's link.
 func (s *Server) handleGetCallback(c fiber.Ctx) error {
-	e, err := s.ownEndpoint(c)
+	e, err := s.endpoint(c)
 	if err != nil {
 		return err
 	}
@@ -195,15 +198,19 @@ func (s *Server) handleDeleteCallbacks(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-// ownEndpoint returns the endpoint of the path's :id if the user owns it.
-// Another user's endpoint is ENDPOINT_NOT_FOUND, as if it didn't exist, so
-// its existence isn't revealed.
-func (s *Server) ownEndpoint(c fiber.Ctx) (*callmeback.Endpoint, error) {
+// endpoint returns the endpoint of the path's :id, whoever owns it.
+func (s *Server) endpoint(c fiber.Ctx) (*callmeback.Endpoint, error) {
 	id, ok := parseID(c.Params("id"))
 	if !ok {
 		return nil, callmeback.ErrEndpointNotFound
 	}
-	e, err := s.EndpointService.FindEndpoint(c.Context(), id)
+	return s.EndpointService.FindEndpoint(c.Context(), id)
+}
+
+// ownEndpoint returns the endpoint of the path's :id if the user owns it.
+// Another user's endpoint is ENDPOINT_NOT_FOUND: only its owner changes it.
+func (s *Server) ownEndpoint(c fiber.Ctx) (*callmeback.Endpoint, error) {
+	e, err := s.endpoint(c)
 	if err != nil {
 		return nil, err
 	}

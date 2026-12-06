@@ -25,8 +25,8 @@ func TestEmailCodesAreRateLimitedPerClient(t *testing.T) {
 
 func TestCapturesAreRateLimitedPerEndpoint(t *testing.T) {
 	ts := newTestServer(stubDB{})
-	token := ts.signIn(t, "ana@example.com")
-	noisy, quiet := ts.createEndpoint(t, token, ""), ts.createEndpoint(t, token, "")
+	noisy := ts.createEndpoint(t, ts.signIn(t, "ana@example.com"), "")
+	quiet := ts.createEndpoint(t, ts.signIn(t, "bob@example.com"), "")
 	for range callbacksPerEndpointMinute {
 		ts.do(t, httptest.NewRequest("POST", "/c/"+noisy.ID, nil))
 	}

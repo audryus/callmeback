@@ -12,7 +12,7 @@ MIGRATIONS_DIR := postgres/migration
 GOOSE    := goose -table callmeback_goose_db_version -dir $(MIGRATIONS_DIR)
 
 .DEFAULT_GOAL := help
-.PHONY: help install deps dev dev-api air dev-web build build-web build-go run test test-go test-web lint clean check-db migrate migrate-up migrate-down migrate-status migrate-create sqlc
+.PHONY: help install deps dev dev-api air dev-web build build-web build-go run test test-go test-web test-stack bench escape lint clean check-db migrate migrate-up migrate-down migrate-status migrate-create sqlc
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-15s\033[0m %s\n",$$1,$$2}'
@@ -81,13 +81,26 @@ sqlc: ## Generate Go from postgres/query/*.sql
 	sqlc generate
 
 ## ---- quality ---------------------------------------------------------
-test: test-go test-web ## Run all tests
+test: test-go test-web test-stack ## Run all tests
 
 test-go: $(WEB)/dist
 	go test -race ./...
 
 test-web: ## Run the Playwright e2e tests (desktop + mobile)
 	cd $(WEB) && npm test
+
+test-stack: build-web ## Playwright on the real binary and test database: send to /c/, see it in the inspector
+	@if [ -z "$$CALLMEBACK_TEST_DATABASE_URL" ]; then echo "test-stack: CALLMEBACK_TEST_DATABASE_URL is not set, skipped"; exit 0; fi; \
+	CALLMEBACK_DATABASE_URL="$$CALLMEBACK_TEST_DATABASE_URL" go run ./cmd/server migrate && \
+	cd $(WEB) && npx playwright test -c playwright.stack.config.ts
+
+## ---- performance -----------------------------------------------------
+BENCH ?= .
+bench: ## Go benchmarks with allocations: make bench [BENCH=Capture] (postgres ones need the test database)
+	go test -run='^$$' -bench='$(BENCH)' -benchmem ./...
+
+escape: ## What our code moves to the heap (escape analysis), generated sqlc code left out
+	@go build -gcflags='-m' ./... 2>&1 | grep -E 'escapes to heap|moved to heap' | grep -vE '\.sql\.go|/db\.go|/models\.go' | sort -u
 
 lint: $(WEB)/dist ## Lint Go and frontend
 	go vet ./...

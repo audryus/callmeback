@@ -11,6 +11,7 @@ const endpoint = {
   created_at: new Date().toISOString(),
   callback_count: 1,
   last_callback_at: new Date().toISOString(),
+  owner: true,
 }
 const first = {
   id: '0190a000-0000-7000-8000-000000000001',
@@ -38,7 +39,7 @@ test('a signed-out visitor is sent to sign-in and comes back after the email cod
   )
   await page.route('**/api/auth/email', (r) => r.fulfill({ status: 204 }))
   await page.route('**/api/auth/email/verify', (r) => {
-    expect(r.request().postDataJSON()).toEqual({ email: user.email, code: '123456' })
+    expect(r.request().postDataJSON()).toEqual({ email: user.email, code: '12345678' })
     signed = true
     return json(r, user)
   })
@@ -48,11 +49,11 @@ test('a signed-out visitor is sent to sign-in and comes back after the email cod
   await expect(page).toHaveURL(/\/signin\?return_to=%2Fapp$/)
   await page.getByLabel('Email').fill(user.email)
   await page.getByRole('button', { name: 'Email me a code' }).click()
-  await page.getByLabel(/Code sent to/).fill('123456')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  // Pasted with a space, as codes often are: the last digit signs in.
+  await page.getByLabel(/Code sent to/).fill('1234 5678')
 
   await expect(page).toHaveURL(/\/app$/)
-  await expect(page.getByRole('heading', { name: 'Your endpoints' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your endpoint' })).toBeVisible()
 })
 
 test('a wrong code says so and keeps the visitor on sign-in', async ({ page }) => {
@@ -64,9 +65,11 @@ test('a wrong code says so and keeps the visitor on sign-in', async ({ page }) =
   await page.goto('/signin')
   await page.getByLabel('Email').fill(user.email)
   await page.getByRole('button', { name: 'Email me a code' }).click()
-  await page.getByLabel(/Code sent to/).fill('000000')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByLabel(/Code sent to/).fill('00000000')
   await expect(page.getByRole('alert')).toHaveText('The code is wrong or has expired.')
+  // Empty and focused, ready for another try.
+  await expect(page.getByLabel(/Code sent to/)).toHaveValue('')
+  await expect(page.getByLabel(/Code sent to/)).toBeFocused()
   await expect(page).toHaveURL(/\/signin/)
 })
 
@@ -94,7 +97,7 @@ test('a failed provider sign-in is explained', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('cancelled or failed')
 })
 
-test('creating an endpoint lists it with its URL', async ({ page }) => {
+test('a free user creates one endpoint, then the form goes away', async ({ page }) => {
   await signedIn(page)
   const endpoints: object[] = []
   await page.route('**/api/endpoints', async (r) => {
@@ -107,7 +110,7 @@ test('creating an endpoint lists it with its URL', async ({ page }) => {
   })
 
   await page.goto('/app')
-  await expect(page.getByText('No endpoints yet')).toBeVisible()
+  await expect(page.getByText('No endpoint yet')).toBeVisible()
   await page.getByLabel('Name (optional)').fill('Stripe staging')
   await page.getByRole('button', { name: 'Create endpoint' }).click()
 
@@ -115,6 +118,7 @@ test('creating an endpoint lists it with its URL', async ({ page }) => {
   await expect(item).toHaveCount(1)
   await expect(item).toContainText('Stripe staging')
   await expect(item).toContainText(endpoint.url)
+  await expect(page.getByRole('button', { name: 'Create endpoint' })).toBeHidden()
 })
 
 test('the inspector shows a request and picks up new ones', async ({ page }) => {
@@ -138,7 +142,7 @@ test('the inspector shows a request and picks up new ones', async ({ page }) => 
     }),
   )
 
-  await page.goto(`/app/e/${endpoint.id}`)
+  await page.goto(`/e/${endpoint.id}`)
   const detail = page.getByRole('region', { name: 'Request detail' })
   await expect(detail).toContainText('X-Signature')
   await expect(detail).toContainText('"hello": "world"')
@@ -147,4 +151,19 @@ test('the inspector shows a request and picks up new ones', async ({ page }) => 
   const requests = page.getByRole('list', { name: 'Received requests' }).getByRole('button')
   await expect(requests).toHaveCount(2)
   await expect(requests.first()).toContainText('PUT')
+})
+
+test('anyone with the link sees the requests but cannot change the endpoint', async ({ page }) => {
+  await signedIn(page, false)
+  await page.route(`**/api/endpoints/${endpoint.id}`, (r) => json(r, { ...endpoint, owner: false }))
+  await page.route(`**/api/endpoints/${endpoint.id}/callbacks*`, (r) => json(r, { callbacks: [first] }))
+  await page.route(`**/api/endpoints/${endpoint.id}/callbacks/*`, (r) =>
+    json(r, { ...first, headers: {}, body: '{}', body_encoding: 'utf8', remote_addr: '203.0.113.7' }),
+  )
+
+  await page.goto(`/e/${endpoint.id}`)
+  await expect(page.getByRole('list', { name: 'Received requests' }).getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Delete endpoint' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Clear requests' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Get your own endpoint' })).toBeVisible()
 })
