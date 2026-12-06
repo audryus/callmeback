@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react-router'
 import { ArrowLeft, Braces, Trash2 } from 'lucide-react'
 import { Logo } from '../../../components/BrandIcons'
+import { ConfirmDialog } from '../../../components/Dialog'
 import { CopyButton } from '../../../components/CopyButton'
 import { LanguageSwitch } from '../../../components/LanguageSwitch'
 import { api, captureUrl, type Callback, type CallbackSummary, type Endpoint } from '../../../lib/api'
@@ -46,15 +47,16 @@ export default function Inspector() {
     return () => clearInterval(timer)
   }, [base, newest])
 
+  // Which confirmation is open, if any.
+  const [asking, setAsking] = useState<'clear' | 'delete' | null>(null)
+
   async function clearAll() {
-    if (!confirm(m.confirm_clear())) return
     await api('DELETE', base)
     setCallbacks([])
     setSelected(null)
   }
 
   async function deleteEndpoint() {
-    if (!confirm(m.confirm_delete())) return
     await api('DELETE', `/api/endpoints/${endpoint.id}`)
     navigate('/app', { replace: true })
   }
@@ -96,16 +98,36 @@ export default function Inspector() {
           </div>
           {endpoint.owner && (
             <div className="endpoint-actions">
-              <button type="button" className="btn btn-outline btn-sm" onClick={clearAll} disabled={!callbacks.length}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setAsking('clear')} disabled={!callbacks.length}>
                 {m.clear_requests()}
               </button>
-              <button type="button" className="btn btn-danger btn-sm" onClick={deleteEndpoint}>
+              <button type="button" className="btn btn-danger btn-sm" onClick={() => setAsking('delete')}>
                 <Trash2 size={16} aria-hidden="true" />
                 {m.delete_endpoint()}
               </button>
             </div>
           )}
         </div>
+        <ConfirmDialog
+          open={asking === 'clear'}
+          title={m.clear_requests()}
+          confirmLabel={m.clear_requests()}
+          danger
+          onConfirm={clearAll}
+          onClose={() => setAsking(null)}
+        >
+          {m.confirm_clear()}
+        </ConfirmDialog>
+        <ConfirmDialog
+          open={asking === 'delete'}
+          title={m.delete_endpoint()}
+          confirmLabel={m.delete_endpoint()}
+          danger
+          onConfirm={deleteEndpoint}
+          onClose={() => setAsking(null)}
+        >
+          {m.confirm_delete()}
+        </ConfirmDialog>
 
         {callbacks.length === 0 ? (
           <div className="card waiting">

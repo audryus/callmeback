@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { redirect, redirectDocument, useNavigate, useSearchParams, type LoaderFunctionArgs } from 'react-router'
 import { ArrowLeft, Mail } from 'lucide-react'
 import { GithubIcon, GoogleIcon, Logo, MicrosoftIcon } from '../../components/BrandIcons'
+import { Alert } from '../../components/Alert'
 import { CodeInput } from '../../components/CodeInput'
 import { LanguageSwitch } from '../../components/LanguageSwitch'
 import { api, authErrorMessage, EMAIL_CODE_LENGTH, errorMessage, returnPath } from '../../lib/api'
@@ -98,9 +99,7 @@ export default function SignIn() {
         <p className="muted">{m.signin_lead_page()}</p>
 
         {error && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
+          <Alert>{error}</Alert>
         )}
 
         <form

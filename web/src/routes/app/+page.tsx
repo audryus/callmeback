@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLoaderData, useRevalidator } from 'react-router'
 import { Plus } from 'lucide-react'
+import { Alert } from '../../components/Alert'
 import { CopyButton } from '../../components/CopyButton'
 import { api, captureUrl, errorMessage, type Endpoint } from '../../lib/api'
 import { ago } from '../../lib/format'
@@ -63,9 +64,7 @@ export default function Endpoints() {
             {m.create_endpoint()}
           </button>
           {error && (
-            <p className="alert" role="alert">
-              {error}
-            </p>
+            <Alert>{error}</Alert>
           )}
         </form>
       )}
