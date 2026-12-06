@@ -179,8 +179,12 @@ func (s *Server) handleOAuthCallback(c fiber.Ctx) error {
 		} else {
 			s.log.ErrorContext(ctx, "oauth sign-in failed", slog.Any("error", err))
 		}
+		// returnTo is the page the visitor left, language prefix included:
+		// the sign-in page is shown in that language.
+		path, _, _ := strings.Cut(returnTo, "?")
+		lang, _ := pageLocale(path)
 		q := url.Values{"auth_error": {appErr.Code}, "return_to": {returnTo}}
-		return c.Redirect().Status(fiber.StatusFound).To(s.PublicURL + signInPath + "?" + q.Encode())
+		return c.Redirect().Status(fiber.StatusFound).To(s.PublicURL + lang.prefix + signInPath + "?" + q.Encode())
 	}
 	return c.Redirect().Status(fiber.StatusFound).To(s.PublicURL + returnTo)
 }

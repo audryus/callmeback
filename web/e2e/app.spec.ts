@@ -212,3 +212,14 @@ test('provider sign-in in Portuguese comes back to the Portuguese app', async ({
     '/api/auth/oauth/github?return_to=%2Fpt-BR%2Fapp',
   )
 })
+
+test("a failed provider sign-in is explained in the visitor's language", async ({ page }) => {
+  await signedIn(page, false)
+  // Where the backend sends a failed sign-in that started on /pt-BR/.
+  await page.goto('/pt-BR/signin?auth_error=SIGN_IN_FAILED&return_to=%2Fpt-BR%2Fapp')
+  await expect(page.getByRole('alert')).toHaveText('O login foi cancelado ou falhou. Tente de novo.')
+  await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
+    'href',
+    '/api/auth/oauth/github?return_to=%2Fpt-BR%2Fapp',
+  )
+})

@@ -201,6 +201,25 @@ func TestFailedOAuthReturnsToSignInWithTheReason(t *testing.T) {
 	}
 }
 
+// The visitor chose a language before going to the provider; a failure
+// brings them back to the sign-in page in that language, still headed where
+// they were going.
+func TestFailedOAuthKeepsTheVisitorsLanguage(t *testing.T) {
+	ts := newTestServer(stubDB{})
+	for returnTo, signIn := range map[string]string{
+		"/pt-BR/app":         "/pt-BR/signin",
+		"/de/e/abc?tab=body": "/de/signin",
+		"/app":               "/signin",
+		"/devices":           "/signin", // not /de: only a whole segment is a language
+	} {
+		resp := oauthCallback(t, ts, returnTo, "error=access_denied")
+		to, _ := url.Parse(resp.Header.Get("Location"))
+		if to.Path != signIn || to.Query().Get("return_to") != returnTo {
+			t.Errorf("from %s: went to %s", returnTo, to)
+		}
+	}
+}
+
 func TestCrossOriginWritesToTheAPIAreRefused(t *testing.T) {
 	ts := newTestServer(stubDB{})
 	token := ts.signIn(t, "ana@example.com")
