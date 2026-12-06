@@ -1,0 +1,15 @@
+bin/
+web/node_modules/
+web/dist/
+.env
+web/test-results/
+web/playwright-report/
+.env.*
+!.env.example
+*.local
+.claude/settings.local.json
+coverage.out
+*.test
+.DS_Store
+.idea/
+.vscode/
