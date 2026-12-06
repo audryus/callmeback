@@ -220,29 +220,35 @@ function Detail({ url }: { url: string }) {
 }
 
 /**
- * The body as it arrived, with Copy and Format in a bar inside the box. Copy
- * always takes the formatted text; Format only shows when formatting changes
- * something (JSON).
+ * The body as it arrived, with Format and Copy floating in its top-right
+ * corner. Copy always takes the formatted text; Format only shows when
+ * formatting changes something (JSON).
  */
 function Body({ body, pretty }: { body: string; pretty: string }) {
   const [formatted, setFormatted] = useState(false)
+  const canFormat = pretty !== body
   return (
     <div className="code-block">
-      <div className="code-block-bar">
-        {pretty !== body && (
+      <pre className="code">
+        {/* Takes the buttons' place, so the first lines wrap around them. */}
+        <span className={`code-tools-space${canFormat ? ' two' : ''}`} aria-hidden="true" />
+        {formatted ? pretty : body}
+      </pre>
+      <div className="code-tools">
+        {canFormat && (
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-icon"
             aria-pressed={formatted}
+            aria-label={m.format()}
+            title={m.format()}
             onClick={() => setFormatted((f) => !f)}
           >
             <Braces size={16} aria-hidden="true" />
-            {m.format()}
           </button>
         )}
-        <CopyButton text={pretty} />
+        <CopyButton text={pretty} iconOnly />
       </div>
-      <pre className="code">{formatted ? pretty : body}</pre>
     </div>
   )
 }

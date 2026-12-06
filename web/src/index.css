@@ -191,6 +191,22 @@ html {
 .btn-ghost:hover {
   color: var(--fg);
 }
+.btn-icon {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg-muted);
+}
+.btn-icon:hover {
+  color: var(--fg);
+  background: var(--card-2);
+}
+.btn-icon[aria-pressed='true'] {
+  color: var(--accent-hi);
+  background: var(--accent-soft);
+}
 
 .brand {
   display: inline-flex;

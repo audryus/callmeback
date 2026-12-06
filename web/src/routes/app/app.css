@@ -394,37 +394,23 @@
   gap: 8px;
 }
 
-/* A code box with its tools in a bar inside it, like a rendered Markdown code
-   block: the bar stays put while the code scrolls. */
+/* A code box with its tools floating in the top-right corner, inside the
+   box: they stay put while the code scrolls under them. */
 .code-block {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
-  overflow: hidden;
+  position: relative;
 }
-.code-block-bar {
+.code-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
   display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 4px;
-  border-bottom: 1px solid var(--border);
+  gap: 2px;
 }
-.code-block-bar .btn {
-  min-height: 32px;
-  padding: 0 10px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--fg-muted);
+.code-tools-space {
+  float: right;
+  width: 64px;
+  height: 24px;
 }
-.code-block-bar .btn:hover {
-  color: var(--fg);
-  background: var(--bg-elev);
-}
-.code-block-bar .btn[aria-pressed='true'] {
-  color: var(--accent-hi);
-  background: var(--accent-soft);
-}
-.code-block .code {
-  border: 0;
-  border-radius: 0;
+.code-tools-space:not(.two) {
+  width: 30px;
 }
