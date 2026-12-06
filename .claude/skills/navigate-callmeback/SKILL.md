@@ -60,7 +60,7 @@ Postgres tests need `CALLMEBACK_TEST_DATABASE_URL` (skipped otherwise); Supabase
 
 ## Transactions
 
-`postgres.NewTxManager(db).Within(ctx, fn)` puts the tx in ctx under `callmeback.TxKey{}`; `db.Acquire(ctx)` returns it, else the pool. Services call `Acquire`, so they join a caller's transaction. `CreateCallback` inserts, touches the endpoint and trims to 500 in one tx.
+`postgres.NewTxManager(db).Within(ctx, fn)` puts the tx in ctx under `callmeback.TxKey{}`; `db.Acquire(ctx)` returns it, else the pool. Services call `Acquire`, so they join a caller's transaction. `CreateCallback` inserts, touches the endpoint and trims to `MaxCallbacksPerEndpoint` (10) in one tx.
 
 ## Errors
 
@@ -123,7 +123,7 @@ Fiber (fasthttp) reuses a request's memory for the next one. Anything kept after
 - Free plan (the only one): **one endpoint per user** (`MaxEndpointsPerUser`), enforced in `postgres.CreateEndpoint` under a per-user advisory lock, so concurrent creates can't pass it.
 - **An endpoint is public:** anyone with its ID may send to `/c/{id}` and read what arrived at `/e/{id}`. No API key, no auth. The capture URL and the inspector share the ID, so whoever has one can use both.
 - Endpoint IDs are UUIDv4 (unguessable); callback IDs are UUIDv7 (time ordered, so `after=` polling works).
-- Bodies up to 1 MiB (larger → 413); an endpoint keeps its newest 500 callbacks.
+- Bodies up to 1 MiB (larger → 413); an endpoint keeps its newest 10 callbacks (free plan).
 - Only the owner clears or deletes an endpoint; for anyone else those answer `ENDPOINT_NOT_FOUND`.
 - Bodies are stored as sent; non-UTF-8 bodies are returned base64 with `body_encoding`.
 - Sessions last 30 days. Sign-in only by email code or GitHub/Google/Microsoft; no passwords.

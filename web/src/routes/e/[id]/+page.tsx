@@ -37,7 +37,9 @@ export default function Inspector() {
         callbacks: [],
       }))
       if (fresh.length === 0) return
-      setCallbacks((cur) => [...fresh, ...cur].slice(0, 500))
+      // The server keeps only the newest MaxCallbacksPerEndpoint (callback.go):
+      // older rows are gone, so showing them would only lead to "request gone".
+      setCallbacks((cur) => [...fresh, ...cur].slice(0, 10))
       setSelected((cur) => cur ?? fresh[0].id)
     }, pollEvery)
     return () => clearInterval(timer)
@@ -66,11 +68,14 @@ export default function Inspector() {
             <Logo width={26} height={26} aria-hidden="true" />
             callmeback
           </Link>
-          {!endpoint.owner && (
-            <Link to="/signin" className="btn btn-primary btn-sm nav-end">
-              {m.get_your_own_endpoint()}
-            </Link>
-          )}
+          <div className="nav-end app-nav-actions">
+            <LanguageSwitch />
+            {!endpoint.owner && (
+              <Link to="/signin" className="btn btn-primary btn-sm">
+                {m.get_your_own_endpoint()}
+              </Link>
+            )}
+          </div>
         </div>
       </header>
       <main className="container app-main">
@@ -136,9 +141,6 @@ export default function Inspector() {
           </div>
         )}
       </main>
-      <footer className="container app-foot">
-        <LanguageSwitch />
-      </footer>
     </>
   )
 }

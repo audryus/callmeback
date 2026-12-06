@@ -41,6 +41,7 @@ export default function AppLayout() {
           <span className="app-user muted" title={user.email}>
             {user.email}
           </span>
+          <LanguageSwitch />
           <button type="button" className="btn btn-ghost" onClick={signOut}>
             <LogOut size={16} aria-hidden="true" />
             {m.sign_out()}
@@ -50,9 +51,6 @@ export default function AppLayout() {
       <main className="container app-main">
         <Outlet />
       </main>
-      <footer className="container app-foot">
-        <LanguageSwitch />
-      </footer>
     </>
   )
 }

@@ -662,7 +662,9 @@
   }
 }
 
-@media (max-width: 400px) {
+/* Phones: "Get started" leads to the same sign-in page, so "Sign in" makes
+   room for the language switch. */
+@media (max-width: 480px) {
   .nav-cta .btn-ghost {
     display: none;
   }

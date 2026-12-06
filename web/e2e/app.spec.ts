@@ -153,6 +153,34 @@ test('the inspector shows a request and picks up new ones', async ({ page }) => 
   await expect(requests.first()).toContainText('PUT')
 })
 
+// The server keeps only an endpoint's newest 10 (MaxCallbacksPerEndpoint):
+// the list must drop the ones it deleted instead of offering "request gone".
+test('the inspector lists only the requests the server still keeps', async ({ page }) => {
+  await signedIn(page)
+  const id = (n: number) => `0190a000-0000-7000-8000-${String(n).padStart(12, '0')}`
+  const kept = Array.from({ length: 10 }, (_, i) => ({ ...first, id: id(10 - i), path: `/${10 - i}` }))
+  let pending = [] as (typeof first)[]
+  await page.route(`**/api/endpoints/${endpoint.id}`, (r) => json(r, endpoint))
+  await page.route(`**/api/endpoints/${endpoint.id}/callbacks*`, (r) => {
+    if (!new URL(r.request().url()).searchParams.get('after')) return json(r, { callbacks: kept })
+    const fresh = pending
+    pending = []
+    return json(r, { callbacks: fresh })
+  })
+  await page.route(`**/api/endpoints/${endpoint.id}/callbacks/*`, (r) =>
+    json(r, { ...first, headers: {}, body: '{}', body_encoding: 'utf8', remote_addr: '203.0.113.7' }),
+  )
+
+  await page.goto(`/e/${endpoint.id}`)
+  const requests = page.getByRole('list', { name: 'Received requests' }).getByRole('button')
+  await expect(requests).toHaveCount(10)
+
+  pending = [{ ...first, id: id(11), path: '/11' }]
+  await expect(requests.first()).toContainText('/11')
+  await expect(requests).toHaveCount(10)
+  await expect(requests.last()).toContainText('/2')
+})
+
 test('anyone with the link sees the requests but cannot change the endpoint', async ({ page }) => {
   await signedIn(page, false)
   await page.route(`**/api/endpoints/${endpoint.id}`, (r) => json(r, { ...endpoint, owner: false }))

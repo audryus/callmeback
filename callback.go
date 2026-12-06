@@ -13,7 +13,7 @@ const (
 
 	// MaxCallbacksPerEndpoint is how many callbacks an endpoint keeps;
 	// storing a new one deletes the oldest beyond it.
-	MaxCallbacksPerEndpoint = 500
+	MaxCallbacksPerEndpoint = 10
 
 	// MaxCallbacksPage is the most callbacks one list call returns.
 	MaxCallbacksPage = 100

@@ -64,7 +64,7 @@
   "feature4_title": "Cabeçalhos incluídos",
   "feature4_text": "Confira assinaturas, tokens e user agents para saber exatamente quem chamou e como.",
   "feature5_title": "Histórico",
-  "feature5_text": "As 500 requisições mais recentes ficam guardadas, para comparar payloads ou ver quando algo mudou.",
+  "feature5_text": "As 10 requisições mais recentes ficam guardadas no plano gratuito, para comparar payloads ou ver quando algo mudou.",
   "feature6_title": "Qualquer método, qualquer tipo",
   "feature6_text": "GET, POST, PUT, PATCH, DELETE. JSON, XML, formulários ou texto puro: tudo é capturado.",
   "signin_kicker": "Entre do seu jeito",

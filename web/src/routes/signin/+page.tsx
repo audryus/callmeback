@@ -86,6 +86,9 @@ export default function SignIn() {
 
   return (
     <main className="signin">
+      <div className="signin-lang">
+        <LanguageSwitch />
+      </div>
       <a href={localizeHref('/')} className="brand" aria-label={m.brand_home()}>
         <Logo width={28} height={28} aria-hidden="true" />
         callmeback
@@ -172,7 +175,6 @@ export default function SignIn() {
           ))}
         </div>
       </div>
-      <LanguageSwitch />
     </main>
   )
 }

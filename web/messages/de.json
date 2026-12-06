@@ -64,7 +64,7 @@
   "feature4_title": "Mit Headern",
   "feature4_text": "Prüfe Signaturen, Tokens und User-Agents, um genau zu sehen, wer wie aufgerufen hat.",
   "feature5_title": "Verlauf",
-  "feature5_text": "Die neuesten 500 Requests bleiben erhalten, damit du Payloads vergleichen oder Änderungen finden kannst.",
+  "feature5_text": "Die neuesten 10 Requests bleiben im kostenlosen Plan erhalten, damit du Payloads vergleichen oder Änderungen finden kannst.",
   "feature6_title": "Jede Methode, jeder Typ",
   "feature6_text": "GET, POST, PUT, PATCH, DELETE. JSON, XML, Formulare oder Text: alles wird erfasst.",
   "signin_kicker": "Anmelden, wie du willst",

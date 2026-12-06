@@ -64,7 +64,7 @@
   "feature4_title": "Headers included",
   "feature4_text": "Check signatures, auth tokens and user agents to see exactly who called and how.",
   "feature5_title": "History",
-  "feature5_text": "The newest 500 requests are kept, so you can compare payloads or see when something changed.",
+  "feature5_text": "The newest 10 requests are kept on the free plan, so you can compare payloads or see when something changed.",
   "feature6_title": "Any method, any type",
   "feature6_text": "GET, POST, PUT, PATCH, DELETE. JSON, XML, form posts or plain text: it's all captured.",
   "signin_kicker": "Sign in your way",

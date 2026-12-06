@@ -59,12 +59,18 @@
 
 /* ---------- sign-in ---------- */
 .signin {
+  position: relative;
   display: grid;
   justify-items: center;
   align-content: center;
   gap: 24px;
   min-height: 100dvh;
   padding: 32px 16px;
+}
+.signin-lang {
+  position: absolute;
+  top: 16px;
+  right: 16px;
 }
 .signin-card {
   display: grid;
@@ -390,6 +396,8 @@
   margin-left: auto;
 }
 
-.app-foot {
-  padding-block: 24px 40px;
+.app-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }

@@ -50,8 +50,15 @@ test('each language has its page, linking to the others', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toContainText('enviam para você')
   await expect(page.getByRole('link', { name: 'Crie seu endpoint' }).first()).toHaveAttribute('href', '/pt-BR/signin')
 
+  // The switch sits in the top bar, closed until asked.
+  const menu = page.getByRole('banner').getByRole('button', { name: 'Idioma: Português' })
+  await expect(page.getByRole('link', { name: 'Deutsch' })).toBeHidden()
+  await menu.click()
   await page.getByRole('link', { name: 'Deutsch' }).click()
   await expect(page).toHaveURL(/\/de\/$/)
   await expect(page.getByRole('heading', { level: 1 })).toContainText('dir schicken')
+  await page.getByRole('button', { name: 'Sprache: Deutsch' }).click()
   await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('link', { name: 'English' })).toBeHidden()
 })

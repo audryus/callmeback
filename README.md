@@ -72,7 +72,7 @@ web/                     React app (Vite); embed.go embeds web/dist
   e2e/                   Playwright tests
 ```
 
-Routes under `/api` are the JSON API (auth, endpoints, callbacks). The inspector polls for new requests every 2 seconds. Unknown `/api/...` paths return 404. `/c/{uuid}` captures any method, from anywhere: bodies up to 1 MiB, newest 500 per endpoint. Every other path serves the React app, so client-side routes work on reload.
+Routes under `/api` are the JSON API (auth, endpoints, callbacks). The inspector polls for new requests every 2 seconds. Unknown `/api/...` paths return 404. `/c/{uuid}` captures any method, from anywhere: bodies up to 1 MiB, newest 10 per endpoint (free plan). Every other path serves the React app, so client-side routes work on reload.
 
 ### Supabase setup
 

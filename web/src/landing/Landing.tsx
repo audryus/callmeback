@@ -71,6 +71,7 @@ export function Landing() {
             <a href="#faq">{m.nav_faq()}</a>
           </nav>
           <div className="nav-cta">
+            <LanguageSwitch />
             <a href={signin} className="btn btn-ghost">
               {m.sign_in()}
             </a>
@@ -245,7 +246,6 @@ export function Landing() {
             <Logo width={22} height={22} />
             <span>callmeback</span>
           </a>
-          <LanguageSwitch />
           <p>© {YEAR} callmeback</p>
         </div>
       </footer>
