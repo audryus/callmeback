@@ -121,7 +121,7 @@ test('a free user creates one endpoint, then the form goes away', async ({ page 
   await expect(page.getByRole('button', { name: 'Create endpoint' })).toBeHidden()
 })
 
-test('the inspector shows a request and picks up new ones', async ({ page }) => {
+test('the inspector shows a request and picks up new ones', async ({ page, context }) => {
   await signedIn(page)
   let pending = [] as (typeof first)[]
   await page.route(`**/api/endpoints/${endpoint.id}`, (r) => json(r, endpoint))
@@ -145,7 +145,14 @@ test('the inspector shows a request and picks up new ones', async ({ page }) => 
   await page.goto(`/e/${endpoint.id}`)
   const detail = page.getByRole('region', { name: 'Request detail' })
   await expect(detail).toContainText('X-Signature')
-  await expect(detail).toContainText('"hello": "world"')
+  // The body shows as it arrived; Format pretty-prints it, Copy always takes it formatted.
+  await expect(detail.locator('pre')).toHaveText('{"hello":"world"}')
+  await detail.getByRole('button', { name: 'Format' }).click()
+  await expect(detail.locator('pre')).toHaveText('{\n  "hello": "world"\n}')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await detail.getByRole('button', { name: 'Format' }).click()
+  await detail.getByRole('button', { name: 'Copy' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('{\n  "hello": "world"\n}')
 
   pending = [{ ...first, id: '0190a000-0000-7000-8000-000000000002', method: 'PUT', path: '/orders' }]
   const requests = page.getByRole('list', { name: 'Received requests' }).getByRole('button')

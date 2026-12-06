@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useLoaderData, useRevalidator } from 'react-router'
 import { Plus } from 'lucide-react'
 import { CopyButton } from '../../components/CopyButton'
-import { api, errorMessage, type Endpoint } from '../../lib/api'
+import { api, captureUrl, errorMessage, type Endpoint } from '../../lib/api'
 import { ago } from '../../lib/format'
 import { getLocale, m } from '../../lib/i18n'
 
@@ -80,14 +80,14 @@ export default function Endpoints() {
                 <Link to={`/e/${e.id}`} className="endpoint-name">
                   {e.name || m.untitled_endpoint()}
                 </Link>
-                <code className="endpoint-url">{e.url}</code>
+                <code className="endpoint-url">{captureUrl(e.id)}</code>
                 <p className="muted small">
                   {requests(e.callback_count)}
                   {e.last_callback_at && ` · ${m.last_request({ time: ago(e.last_callback_at) })}`}
                 </p>
               </div>
               <div className="endpoint-actions">
-                <CopyButton text={e.url} label={m.copy_url()} />
+                <CopyButton text={captureUrl(e.id)} label={m.copy_url()} />
                 <Link to={`/e/${e.id}`} className="btn btn-primary btn-sm">
                   {m.inspect()}
                 </Link>

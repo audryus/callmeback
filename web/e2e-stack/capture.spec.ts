@@ -42,7 +42,7 @@ test('a callback sent to the endpoint shows up in the inspector as it was sent',
   const detail = page.getByRole('region', { name: 'Request detail' })
   await expect(detail).toContainText('X-Signature')
   await expect(detail).toContainText('sig-abc123')
-  await expect(detail).toContainText('"order": 42')
+  await expect(detail.locator('pre')).toHaveText('{"order":42,"paid":true}')
 
   // Seen by a visitor, not the owner: nothing to change it with.
   await expect(page.getByRole('button', { name: 'Delete endpoint' })).toHaveCount(0)

@@ -6,6 +6,7 @@
   "copy": "Kopieren",
   "copied": "Kopiert",
   "copy_url": "URL kopieren",
+  "format": "Formatieren",
   "sign_in": "Anmelden",
   "sign_out": "Abmelden",
   "loading": "Wird geladen…",
@@ -97,7 +98,7 @@
   "use_another_email": "Andere E-Mail verwenden",
   "or_continue_with": "oder weiter mit",
 
-  "app_intro": "Richte den Callback eines beliebigen Systems auf deine Endpoint-URL und sieh, was es sendet. Jeder mit dem Link kann daran senden und sehen, was ankam. Der kostenlose Plan hat einen Endpoint.",
+  "app_intro": "Richte den Callback eines beliebigen Systems auf deine Endpoint-URL und sieh, was es sendet. Jeder mit dem Link kann daran senden und sehen, was ankam. Der kostenlose Plan hat einen Endpoint und behält dessen 10 neueste Anfragen; ältere werden gelöscht.",
   "name_optional": "Name (optional)",
   "name_placeholder": "Stripe Staging",
   "create_endpoint": "Endpoint anlegen",
