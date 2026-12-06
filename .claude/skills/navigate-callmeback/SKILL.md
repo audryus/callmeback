@@ -92,6 +92,7 @@ recover → requestid → slog request log → helmet (CSP, X-Frame-Options DENY
 
 - `routes/+page.tsx` → `/`; `routes/e/[id]/+page.tsx` → `/e/:id` (the public inspector); `+layout.tsx` wraps its folder with `<Outlet />`.
 - `/app` (behind the auth guard) lists the user's endpoint; `/e/:id` is outside it, so anyone with the link opens it, and shows clear/delete only when `owner`.
+- The capture URL shown is `captureUrl(id)` (`lib/api.ts`): the page's own origin + `/c/{id}`, not the API's `url` (built from `PUBLIC_URL`, wrong when you run Go alone on :8080 with `PUBLIC_URL` on Vite's :5173).
 - Live updates are polling: the inspector asks `?after=<newest id>` every 2 s (`pollEvery`). No SSE or WebSocket.
 - A route file default-exports its component and may export `load` (a loader; read it with `useLoaderData`). `routes/app/+layout.tsx`'s `load` is the auth guard.
 - API calls go through `api()` in `web/src/lib/api.ts` (throws `ApiError{status, code}`); types mirror the Go responses.

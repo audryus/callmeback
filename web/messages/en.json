@@ -6,6 +6,7 @@
   "copy": "Copy",
   "copied": "Copied",
   "copy_url": "Copy URL",
+  "format": "Format",
   "sign_in": "Sign in",
   "sign_out": "Sign out",
   "loading": "Loading…",
@@ -97,7 +98,7 @@
   "use_another_email": "Use another email",
   "or_continue_with": "or continue with",
 
-  "app_intro": "Point any system's callback at your endpoint URL and watch what it sends. Anyone with the link can send to it and see what arrived. The free plan has one endpoint.",
+  "app_intro": "Point any system's callback at your endpoint URL and watch what it sends. Anyone with the link can send to it and see what arrived. The free plan has one endpoint and keeps its newest 10 requests; older ones are deleted.",
   "name_optional": "Name (optional)",
   "name_placeholder": "Stripe staging",
   "create_endpoint": "Create endpoint",

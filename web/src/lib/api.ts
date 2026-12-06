@@ -42,6 +42,13 @@ export type Endpoint = {
   owner: boolean
 }
 
+/**
+ * The URL to send callbacks to, on the origin this page came from. Whatever
+ * serves the page also serves /c/ (Go, or Vite's proxy in dev), so this works
+ * even when CALLMEBACK_PUBLIC_URL names another port, as Endpoint.url does.
+ */
+export const captureUrl = (id: string) => `${location.origin}/c/${id}`
+
 export type CallbackSummary = {
   id: string
   method: string

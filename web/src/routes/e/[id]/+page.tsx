@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react-router'
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { ArrowLeft, Braces, Trash2 } from 'lucide-react'
 import { Logo } from '../../../components/BrandIcons'
 import { CopyButton } from '../../../components/CopyButton'
 import { LanguageSwitch } from '../../../components/LanguageSwitch'
-import { api, type Callback, type CallbackSummary, type Endpoint } from '../../../lib/api'
+import { api, captureUrl, type Callback, type CallbackSummary, type Endpoint } from '../../../lib/api'
 import { ago, bytes, prettyBody } from '../../../lib/format'
 import { getLocale, m } from '../../../lib/i18n'
 import '../../app/app.css'
@@ -27,6 +27,7 @@ export default function Inspector() {
   const [callbacks, setCallbacks] = useState(initial)
   const [selected, setSelected] = useState<string | null>(initial[0]?.id ?? null)
   const base = `/api/endpoints/${endpoint.id}/callbacks`
+  const url = captureUrl(endpoint.id)
 
   // Newest first: poll for anything after callbacks[0].
   const newest = callbacks[0]?.id
@@ -89,8 +90,8 @@ export default function Inspector() {
           <div>
             <h1>{endpoint.name || m.untitled_endpoint()}</h1>
             <div className="url-row">
-              <code className="endpoint-url">{endpoint.url}</code>
-              <CopyButton text={endpoint.url} label={m.copy_url()} />
+              <code className="endpoint-url">{url}</code>
+              <CopyButton text={url} label={m.copy_url()} />
             </div>
           </div>
           {endpoint.owner && (
@@ -112,7 +113,7 @@ export default function Inspector() {
               <span className="pulse" aria-hidden="true" /> {m.waiting()}
             </p>
             <p className="muted small">{m.send_one()}</p>
-            <pre className="code">{`curl -X POST ${endpoint.url} \\\n  -H 'Content-Type: application/json' \\\n  -d '{"hello":"world"}'`}</pre>
+            <pre className="code">{`curl -X POST ${url} \\\n  -H 'Content-Type: application/json' \\\n  -d '{"hello":"world"}'`}</pre>
           </div>
         ) : (
           <div className="inspector">
@@ -188,10 +189,38 @@ function Detail({ url }: { url: string }) {
         {m.body()} {cb.body_encoding === 'base64' && <span className="muted small">{m.body_binary()}</span>}
       </h2>
       {cb.body ? (
-        <pre className="code">{cb.body_encoding === 'utf8' ? prettyBody(cb.body, cb.content_type) : cb.body}</pre>
+        <Body body={cb.body} pretty={cb.body_encoding === 'utf8' ? prettyBody(cb.body, cb.content_type) : cb.body} />
       ) : (
         <p className="muted small">{m.empty_body()}</p>
       )}
     </section>
+  )
+}
+
+/**
+ * The body as it arrived, with Copy and Format in a bar inside the box. Copy
+ * always takes the formatted text; Format only shows when formatting changes
+ * something (JSON).
+ */
+function Body({ body, pretty }: { body: string; pretty: string }) {
+  const [formatted, setFormatted] = useState(false)
+  return (
+    <div className="code-block">
+      <div className="code-block-bar">
+        {pretty !== body && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-pressed={formatted}
+            onClick={() => setFormatted((f) => !f)}
+          >
+            <Braces size={16} aria-hidden="true" />
+            {m.format()}
+          </button>
+        )}
+        <CopyButton text={pretty} />
+      </div>
+      <pre className="code">{formatted ? pretty : body}</pre>
+    </div>
   )
 }
