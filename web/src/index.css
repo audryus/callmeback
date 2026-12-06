@@ -1,3 +1,12 @@
+/* The brand name only, always in capitals (see .brand). */
+@font-face {
+  font-family: 'Montserrat Alt1';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('./assets/fonts/Montserrat-Alt1-Light.woff2') format('woff2');
+}
+
 :root {
   /* Surfaces: green-tinted darks */
   --bg: #04110b;
@@ -30,6 +39,7 @@
   --m-delete: #f87171;
 
   --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --brand: 'Montserrat Alt1', var(--sans);
   --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
 
   --radius: 12px;
@@ -88,6 +98,108 @@ kbd {
 
 ::selection {
   background: rgba(74, 222, 128, 0.3);
+}
+
+/* ---------- layout ---------- */
+.container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -48px;
+  z-index: 100;
+  padding: 8px 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 8px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip:focus {
+  top: 12px;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font: 600 15px/1 var(--sans);
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 180ms var(--ease),
+    border-color 180ms var(--ease),
+    color 180ms var(--ease),
+    transform 180ms var(--ease),
+    box-shadow 180ms var(--ease);
+}
+.btn svg {
+  transition: transform 180ms var(--ease);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn-sm {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.4) inset, 0 8px 24px -10px rgba(34, 197, 94, 0.7);
+}
+.btn-primary:hover {
+  background: var(--accent-hi);
+}
+.btn-primary:hover svg {
+  transform: translateX(3px);
+}
+.btn-outline {
+  border-color: var(--border-strong);
+  color: var(--fg);
+  background: rgba(10, 32, 22, 0.6);
+}
+.btn-outline:hover {
+  border-color: var(--accent-line);
+  background: var(--card-2);
+}
+.btn-ghost {
+  color: var(--fg-muted);
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+.btn-ghost:hover {
+  color: var(--fg);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 300 19px/1 var(--brand);
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--fg);
 }
 
 @media (prefers-reduced-motion: reduce) {

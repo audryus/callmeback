@@ -15,6 +15,7 @@ import (
 	"github.com/audryus/callmeback"
 	"github.com/audryus/callmeback/http"
 	"github.com/audryus/callmeback/postgres"
+	"github.com/audryus/callmeback/supabase"
 	"github.com/audryus/callmeback/web"
 )
 
@@ -36,6 +37,16 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
+	// "callmeback migrate [status]" migrates the database and exits; see
+	// migrate.go. The server doesn't migrate at startup.
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		if err := migrate(logger, cfg.DatabaseURL, os.Args[2:]); err != nil {
+			logger.Error("migration failed", slog.Any("error", err))
+			os.Exit(1)
+		}
+		return
+	}
+
 	db := postgres.NewDB(cfg.DatabaseURL)
 	logger.Info("opening database")
 	if err := db.Open(); err != nil {
@@ -43,8 +54,24 @@ func main() {
 		os.Exit(1)
 	}
 
+	sessions, err := postgres.NewSessionService(db, cfg.SessionKey, logger)
+	if err != nil {
+		logger.Error("cannot create session service", slog.Any("error", err))
+		os.Exit(1)
+	}
+	auth := supabase.NewClient(cfg.SupabaseURL, cfg.SupabasePublishableKey, logger)
+
 	server := http.NewServer(cfg.HTTPAddr, web.Dist(), logger)
+	server.PublicURL = cfg.PublicURL
 	server.Database = db
+	server.TxManager = postgres.NewTxManager(db)
+	server.SignInService = auth
+	server.SignOutService = auth
+	server.SessionService = sessions
+	server.EndpointService = postgres.NewEndpointService(db, logger)
+	server.CallbackService = postgres.NewCallbackService(db)
+
+	stopCleanup := cleanExpiredSessions(sessions, logger)
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -63,6 +90,7 @@ func main() {
 	}
 
 	logger.Info("shutting down")
+	stopCleanup()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Stop(ctx); err != nil {
@@ -73,4 +101,32 @@ func main() {
 	if failed {
 		os.Exit(1)
 	}
+}
+
+// sessionCleanupInterval is how often expired sessions are deleted. They
+// can't be used once expired; this only keeps the table small.
+const sessionCleanupInterval = time.Hour
+
+// cleanExpiredSessions deletes expired sessions every
+// sessionCleanupInterval until the returned func is called.
+func cleanExpiredSessions(sessions callmeback.SessionService, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		ticker := time.NewTicker(sessionCleanupInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				n, err := sessions.DeleteExpiredSessions(ctx, time.Now())
+				if err != nil {
+					logger.Error("cannot delete expired sessions", slog.Any("error", err))
+					continue
+				}
+				logger.Info("expired sessions deleted", slog.Int64("count", n))
+			}
+		}
+	}()
+	return cancel
 }

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/recover"
+	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/gofiber/fiber/v3/middleware/static"
 
 	"github.com/audryus/callmeback"
@@ -22,30 +22,69 @@ type Server struct {
 	addr string
 	log  *slog.Logger
 
-	// Database is used by /api/health to ping Postgres.
-	Database callmeback.Database
+	// PublicURL is the origin users open (Config.PublicURL): endpoint URLs
+	// and sign-in redirects are built from it.
+	PublicURL string
+
+	Database        callmeback.Database
+	TxManager       callmeback.TxManager
+	SignInService   callmeback.SignInService
+	SignOutService  callmeback.SignOutService
+	SessionService  callmeback.SessionService
+	EndpointService callmeback.EndpointService
+	CallbackService callmeback.CallbackService
 }
 
 // NewServer returns a server for addr with every route registered.
 // frontend is the built React app (web.Dist()).
 func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 	s := &Server{
-		app:  fiber.New(fiber.Config{AppName: "callmeback"}),
 		addr: addr,
 		log:  logger.With("component", "http_server"),
 	}
+	s.app = fiber.New(fiber.Config{
+		AppName:      "callmeback",
+		ErrorHandler: s.handleError,
+		// The largest body anyone may send is a callback's; larger ones are
+		// refused with 413 before they are read.
+		BodyLimit: callmeback.MaxCallbackBody,
+		// Strings from Ctx (params, headers) are copies, safe to keep after
+		// the handler returns; by default Fiber reuses their memory.
+		Immutable: true,
+	})
 
-	s.app.Use(recover.New())
-	s.app.Use(s.logRequests)
+	s.useMiddleware()
 
-	api := s.app.Group("/api")
+	// The capture route takes requests from anywhere, with any method.
+	captureLimit := rateLimit(callbacksPerEndpointMinute, endpointID)
+	s.app.All(capturePrefix+":id", captureLimit, s.handleCapture)
+	s.app.All(capturePrefix+":id/*", captureLimit, s.handleCapture)
+
+	api := s.app.Group("/api", s.crossOriginProtection)
 	api.Get("/health", s.handleHealth)
+
+	api.Post("/auth/email", rateLimit(emailCodesPerMinute, clientIP), s.handleSendEmailCode)
+	api.Post("/auth/email/verify", s.handleVerifyEmailCode)
+	api.Get("/auth/oauth/:provider", s.handleOAuthSignIn)
+	api.Get("/auth/callback", s.handleOAuthCallback)
+	api.Post("/auth/signout", s.handleSignOut)
+	api.Get("/auth/me", s.requireUser, s.handleMe)
+
+	api.Get("/endpoints", s.requireUser, s.handleListEndpoints)
+	api.Post("/endpoints", s.requireUser, s.handleCreateEndpoint)
+	api.Get("/endpoints/:id", s.requireUser, s.handleGetEndpoint)
+	api.Delete("/endpoints/:id", s.requireUser, s.handleDeleteEndpoint)
+	api.Get("/endpoints/:id/callbacks", s.requireUser, s.handleListCallbacks)
+	api.Delete("/endpoints/:id/callbacks", s.requireUser, s.handleDeleteCallbacks)
+	api.Get("/endpoints/:id/callbacks/:cid", s.requireUser, s.handleGetCallback)
+
 	// Unknown API routes are real 404s, not the SPA.
 	api.Use(func(c fiber.Ctx) error { return fiber.ErrNotFound })
 
 	s.app.Use(static.New("", static.Config{
 		FS:              frontend,
 		NotFoundHandler: spaFallback(frontend),
+		ModifyResponse:  cacheAssets,
 	}))
 	return s
 }
@@ -65,22 +104,21 @@ func (s *Server) logRequests(c fiber.Ctx) error {
 	start := time.Now()
 	err := c.Next()
 
-	status := c.Response().StatusCode()
-	if fe, ok := err.(*fiber.Error); ok {
-		status = fe.Code
-	} else if err != nil {
-		status = fiber.StatusInternalServerError
+	code := c.Response().StatusCode()
+	if err != nil {
+		code = status(err)
 	}
 
 	level := slog.LevelInfo
-	if status >= 500 {
+	if code >= 500 {
 		level = slog.LevelError
 	}
 	s.log.LogAttrs(c.Context(), level, "request",
 		slog.String("method", c.Method()),
 		slog.String("path", c.Path()),
-		slog.Int("status", status),
+		slog.Int("status", code),
 		slog.Duration("duration", time.Since(start)),
+		slog.String("request_id", requestid.FromContext(c)),
 	)
 	return err
 }

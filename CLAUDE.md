@@ -1,8 +1,20 @@
+## Project Knowledge
+
+Before changing, testing or explaining code in this repository, use the `navigate-callmeback` skill (`.claude/skills/navigate-callmeback/`): it holds the commands, architecture and product rules.
+
+---
+
 ## Communication Defaults
 
 - No filler openers ("Great question!", "Certainly!"). Start with the answer.
 - Match response length to task complexity. Never pad or restate.
 - For any significant task: present 2–3 approaches with tradeoffs and wait for a choice before proceeding.
+
+---
+
+## Project Knowledge
+
+The map of this repo (commands, architecture, database, routes, sessions, frontend routes, product rules) lives in the `navigate-callmeback` skill: `.claude/skills/navigate-callmeback/SKILL.md`. Read it before changing or explaining code here, and update it when a change makes it wrong.
 
 ---
 

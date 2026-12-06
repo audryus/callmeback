@@ -1,9 +1,12 @@
 package callmeback
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"strings"
 )
 
 // Config is the application configuration, read from CALLMEBACK_*
@@ -18,6 +21,19 @@ type Config struct {
 	// LogLevel is the lowest level logged (CALLMEBACK_LOG_LEVEL), INFO by
 	// default.
 	LogLevel slog.Level
+
+	// PublicURL is the origin the browser reaches, e.g.
+	// https://callmeback.home.arpa (CALLMEBACK_PUBLIC_URL); in development
+	// Vite's, http://localhost:5173, which proxies /api and /c. Endpoint URLs
+	// are PublicURL + "/c/{id}", and the OAuth providers send the browser
+	// back to PublicURL + "/api/auth/callback", which must be in Supabase's
+	// allowed redirect URLs. Required, without a trailing slash.
+	PublicURL string
+
+	// SessionKey encrypts Supabase's tokens stored with the sessions
+	// (CALLMEBACK_SESSION_KEY): 32 random bytes in base64, from
+	// "openssl rand -base64 32". Changing it signs everyone out. Required.
+	SessionKey []byte
 
 	// DatabaseURL is the Supabase Postgres connection string
 	// (CALLMEBACK_DATABASE_URL). Required. It holds the password: keep it
@@ -35,7 +51,7 @@ type Config struct {
 
 	// SupabaseSecretKey is the project's secret key
 	// (CALLMEBACK_SUPABASE_SECRET_KEY), for the admin API. It bypasses every
-	// access rule: keep it out of the repo. Optional.
+	// access rule: keep it out of the repo. Optional, unused for now.
 	SupabaseSecretKey string
 }
 
@@ -45,6 +61,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		HTTPAddr:               ":8080",
 		LogLevel:               slog.LevelInfo,
+		PublicURL:              strings.TrimRight(getenv("CALLMEBACK_PUBLIC_URL"), "/"),
 		DatabaseURL:            getenv("CALLMEBACK_DATABASE_URL"),
 		SupabaseURL:            getenv("CALLMEBACK_SUPABASE_URL"),
 		SupabasePublishableKey: getenv("CALLMEBACK_SUPABASE_PUBLISHABLE_KEY"),
@@ -66,5 +83,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.SupabaseURL == "" || cfg.SupabasePublishableKey == "" {
 		return Config{}, errors.New("CALLMEBACK_SUPABASE_URL and CALLMEBACK_SUPABASE_PUBLISHABLE_KEY are required")
 	}
+	if u, err := url.Parse(cfg.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" {
+		return Config{}, errors.New("CALLMEBACK_PUBLIC_URL is required: an origin such as https://callmeback.example.com")
+	}
+	key, err := base64.StdEncoding.DecodeString(getenv("CALLMEBACK_SESSION_KEY"))
+	if err != nil || len(key) != 32 {
+		return Config{}, errors.New("CALLMEBACK_SESSION_KEY is required: 32 random bytes in base64 (openssl rand -base64 32)")
+	}
+	cfg.SessionKey = key
 	return cfg, nil
 }

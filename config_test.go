@@ -13,6 +13,8 @@ var required = map[string]string{
 	"CALLMEBACK_DATABASE_URL":             "postgres://u:p@localhost/db",
 	"CALLMEBACK_SUPABASE_URL":             "https://x.supabase.co",
 	"CALLMEBACK_SUPABASE_PUBLISHABLE_KEY": "pk",
+	"CALLMEBACK_PUBLIC_URL":               "http://localhost:5173",
+	"CALLMEBACK_SESSION_KEY":              "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
 }
 
 func TestLoadConfigAppliesDefaults(t *testing.T) {
@@ -46,6 +48,17 @@ func TestLoadConfigRejectsUnknownLogLevel(t *testing.T) {
 	for k, v := range required {
 		m[k] = v
 	}
+	if _, err := LoadConfig(env(m)); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestLoadConfigRefusesAPublicURLWithAPath(t *testing.T) {
+	m := map[string]string{}
+	for k, v := range required {
+		m[k] = v
+	}
+	m["CALLMEBACK_PUBLIC_URL"] = "https://example.com/app"
 	if _, err := LoadConfig(env(m)); err == nil {
 		t.Fatal("want error")
 	}

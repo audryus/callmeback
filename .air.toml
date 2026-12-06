@@ -1,0 +1,16 @@
+# air: rebuilds and restarts the Go API when a .go or .sql file changes
+# (make air). The frontend has its own hot reload (make dev-web).
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/callmeback ./cmd/server"
+  entrypoint = ["./tmp/callmeback"]
+  include_ext = ["go", "sql"]
+  exclude_dir = ["web", "tmp", "bin", "node_modules", ".claude"]
+  exclude_regex = ["_test\\.go$"]
+  delay = 300
+  stop_on_error = true
+
+[misc]
+  clean_on_exit = true

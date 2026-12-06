@@ -1,41 +1,9 @@
 package http
 
 import (
-	"context"
 	"errors"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"testing"
-	"testing/fstest"
 )
-
-type stubDB struct{ err error }
-
-func (stubDB) Open() error                  { return nil }
-func (d stubDB) Ping(context.Context) error { return d.err }
-func (stubDB) Close()                       {}
-
-func newTestServer(db stubDB) *Server {
-	frontend := fstest.MapFS{
-		"index.html":    {Data: []byte("<html>spa</html>")},
-		"assets/app.js": {Data: []byte("console.log(1)")},
-	}
-	s := NewServer(":0", frontend, slog.New(slog.DiscardHandler))
-	s.Database = db
-	return s
-}
-
-func get(t *testing.T, s *Server, path string) (int, string) {
-	t.Helper()
-	resp, err := s.app.Test(httptest.NewRequest("GET", path, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(body)
-}
 
 func TestRoutes(t *testing.T) {
 	s := newTestServer(stubDB{})

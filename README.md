@@ -9,7 +9,7 @@
 - 🔗 **Endpoints**: each one is a random UUID, so nobody can guess it. Make one per integration or environment.
 - 🔎 **Inspect**: every request sent to the endpoint is stored and shown exactly as it arrived. Only the owner can read it.
 
-> **Status:** early. The landing page, server, config and database connection are in place. Sign-in, endpoints and the `/c/{uuid}` capture route are next.
+> **Status:** early but working: sign-in, endpoints, the `/c/{uuid}` capture route and the request inspector are in place.
 
 Built with Go and [Fiber v3](https://gofiber.io). The frontend is React 19 + TypeScript (Vite). It's built into `web/dist` and embedded in the Go binary, so `bin/callmeback` is one self-contained file. The data lives in Supabase Postgres, and only the backend talks to Supabase.
 
@@ -19,11 +19,15 @@ Requires Go 1.27+ and Node 22+.
 
 ```bash
 make install      # Go modules, npm packages, Playwright's Chromium; creates .env from .env.example
-make dev          # Go API on :8080 + Vite on http://localhost:5173 (proxies /api), live reload
+make dev          # Go API on :8080 + Vite on http://localhost:5173 (proxies /api and /c/), live reload
 make build        # frontend build + bin/callmeback with the frontend embedded
 make run          # build, then serve the binary
 make test         # Go tests (race) + Playwright e2e (desktop and mobile)
 make lint         # go vet + oxlint
+make air          # Go API only, rebuilt and restarted on every .go/.sql change
+make deps         # goose, sqlc and air CLIs
+make migrate      # apply database migrations (schema `callmeback`)
+make sqlc         # regenerate Go from postgres/query/*.sql
 ```
 
 Run `make` with no target to list them all. `make dev-web` runs only the frontend and needs no database.
@@ -40,6 +44,9 @@ The server reads `CALLMEBACK_*` environment variables. Locally they come from `.
 | `CALLMEBACK_SUPABASE_URL`             | `https://<project-ref>.supabase.co`. **Required**          |
 | `CALLMEBACK_SUPABASE_PUBLISHABLE_KEY` | project publishable key. **Required**                      |
 | `CALLMEBACK_SUPABASE_SECRET_KEY`      | admin API key, bypasses all access rules. Optional         |
+| `CALLMEBACK_PUBLIC_URL`               | the site's URL, e.g. `https://callmeback.example`. **Required** |
+| `CALLMEBACK_SESSION_KEY`              | 32 bytes, base64 (`openssl rand -base64 32`): encrypts stored Supabase tokens. **Required** |
+| `CALLMEBACK_TEST_DATABASE_URL`        | database for the Postgres tests; they're skipped without it |
 
 The server refuses to start if a required variable is missing or the database doesn't answer.
 
@@ -48,16 +55,24 @@ The server refuses to start if a required variable is missing or the database do
 The layout follows Ben Johnson's [Standard Package Layout](https://www.gobeyond.dev/standard-package-layout/). The root package holds the domain types and interfaces. Each subpackage implements them for one dependency, and `main` wires everything together.
 
 ```plaintext
-config.go, database.go   root package: Config and the Database interface
-http/                    Fiber server: /api routes, slog request logs, embedded SPA with index.html fallback
-postgres/                Database on a pgx pool
-cmd/server/              main: loads .env and config, opens the database, serves, shuts down gracefully
+*.go                     root package: domain types, service interfaces, errors, Config
+http/                    Fiber server: API, /c/ capture, sessions, middleware, embedded SPA
+postgres/                services on pgx; goose migrations and sqlc queries
+supabase/                Supabase Auth client (email code, OAuth with PKCE, refresh, sign-out)
+cmd/server/              main: loads .env and config, migrate subcommand, serves, shuts down gracefully
 web/                     React app (Vite); embed.go embeds web/dist
+  src/routes/            file routes, SvelteKit style: +page.tsx, +layout.tsx, [id]
   src/landing/           landing page and the demo inspector
   e2e/                   Playwright tests
 ```
 
-Routes under `/api` are the JSON API. Unknown `/api/...` paths return 404. Every other path serves the React app, so client-side routes work on reload.
+Routes under `/api` are the JSON API (auth, endpoints, callbacks). Unknown `/api/...` paths return 404. `/c/{uuid}` captures any method, from anywhere: bodies up to 1 MiB, newest 500 per endpoint. Every other path serves the React app, so client-side routes work on reload.
+
+### Supabase setup
+
+- Enable the GitHub, Google and Azure (Microsoft) providers.
+- Add `CALLMEBACK_PUBLIC_URL/api/auth/callback` to the allowed redirect URLs.
+- The email template must show the code: `{{ .Token }}`.
 
 ## License
 

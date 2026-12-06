@@ -5,7 +5,8 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   server: {
-    // In dev, Vite serves the UI and forwards API calls to the Go server.
-    proxy: { '/api': 'http://localhost:8080' },
+    // In dev, Vite serves the UI and forwards API calls and captures to the
+    // Go server.
+    proxy: { '/api': 'http://localhost:8080', '/c/': 'http://localhost:8080' },
   },
 })

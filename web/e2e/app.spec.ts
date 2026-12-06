@@ -1,0 +1,150 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+
+// The preview server has no backend: these tests answer /api themselves, as
+// the Go server would.
+
+const user = { id: 'u1', email: 'ada@example.com' }
+const endpoint = {
+  id: '6f1c2f0e-8a4b-4c39-9d2e-0b7a5e1f3c21',
+  name: 'Stripe staging',
+  url: 'http://localhost:4173/c/6f1c2f0e-8a4b-4c39-9d2e-0b7a5e1f3c21',
+  created_at: new Date().toISOString(),
+  callback_count: 1,
+  last_callback_at: new Date().toISOString(),
+}
+const first = {
+  id: '0190a000-0000-7000-8000-000000000001',
+  method: 'POST',
+  path: '/',
+  query: '',
+  content_type: 'application/json',
+  size: 17,
+  received_at: new Date().toISOString(),
+}
+
+const json = (route: Route, body: unknown, status = 200) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+
+async function signedIn(page: Page, signed = true) {
+  await page.route('**/api/auth/me', (r) =>
+    signed ? json(r, user) : json(r, { error: { code: 'UNAUTHORIZED', message: 'no' } }, 401),
+  )
+}
+
+test('a signed-out visitor is sent to sign-in and comes back after the email code', async ({ page }) => {
+  let signed = false
+  await page.route('**/api/auth/me', (r) =>
+    signed ? json(r, user) : json(r, { error: { code: 'UNAUTHORIZED', message: 'no' } }, 401),
+  )
+  await page.route('**/api/auth/email', (r) => r.fulfill({ status: 204 }))
+  await page.route('**/api/auth/email/verify', (r) => {
+    expect(r.request().postDataJSON()).toEqual({ email: user.email, code: '123456' })
+    signed = true
+    return json(r, user)
+  })
+  await page.route('**/api/endpoints', (r) => json(r, { endpoints: [] }))
+
+  await page.goto('/app')
+  await expect(page).toHaveURL(/\/signin\?return_to=%2Fapp$/)
+  await page.getByLabel('Email').fill(user.email)
+  await page.getByRole('button', { name: 'Email me a code' }).click()
+  await page.getByLabel(/Code sent to/).fill('123456')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+
+  await expect(page).toHaveURL(/\/app$/)
+  await expect(page.getByRole('heading', { name: 'Your endpoints' })).toBeVisible()
+})
+
+test('a wrong code says so and keeps the visitor on sign-in', async ({ page }) => {
+  await signedIn(page, false)
+  await page.route('**/api/auth/email', (r) => r.fulfill({ status: 204 }))
+  await page.route('**/api/auth/email/verify', (r) =>
+    json(r, { error: { code: 'INVALID_CODE', message: 'The code is wrong or has expired.' } }, 401),
+  )
+  await page.goto('/signin')
+  await page.getByLabel('Email').fill(user.email)
+  await page.getByRole('button', { name: 'Email me a code' }).click()
+  await page.getByLabel(/Code sent to/).fill('000000')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toHaveText('The code is wrong or has expired.')
+  await expect(page).toHaveURL(/\/signin/)
+})
+
+test('provider sign-in keeps the return path', async ({ page }) => {
+  await signedIn(page, false)
+  await page.goto('/signin?return_to=%2Fapp%2Fe%2Fabc')
+  await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
+    'href',
+    '/api/auth/oauth/github?return_to=%2Fapp%2Fe%2Fabc',
+  )
+})
+
+test('sign-in refuses to return to another site', async ({ page }) => {
+  await signedIn(page, false)
+  await page.goto('/signin?return_to=%2F%2Fevil.example')
+  await expect(page.getByRole('link', { name: 'Google' })).toHaveAttribute(
+    'href',
+    '/api/auth/oauth/google?return_to=%2Fapp',
+  )
+})
+
+test('a failed provider sign-in is explained', async ({ page }) => {
+  await signedIn(page, false)
+  await page.goto('/signin?auth_error=SIGN_IN_FAILED')
+  await expect(page.getByRole('alert')).toContainText('cancelled or failed')
+})
+
+test('creating an endpoint lists it with its URL', async ({ page }) => {
+  await signedIn(page)
+  const endpoints: object[] = []
+  await page.route('**/api/endpoints', async (r) => {
+    if (r.request().method() === 'POST') {
+      const created = { ...endpoint, name: r.request().postDataJSON().name, callback_count: 0, last_callback_at: null }
+      endpoints.unshift(created)
+      return json(r, created, 201)
+    }
+    return json(r, { endpoints })
+  })
+
+  await page.goto('/app')
+  await expect(page.getByText('No endpoints yet')).toBeVisible()
+  await page.getByLabel('Name (optional)').fill('Stripe staging')
+  await page.getByRole('button', { name: 'Create endpoint' }).click()
+
+  const item = page.getByRole('list', { name: 'Endpoints' }).getByRole('listitem')
+  await expect(item).toHaveCount(1)
+  await expect(item).toContainText('Stripe staging')
+  await expect(item).toContainText(endpoint.url)
+})
+
+test('the inspector shows a request and picks up new ones', async ({ page }) => {
+  await signedIn(page)
+  let pending = [] as (typeof first)[]
+  await page.route(`**/api/endpoints/${endpoint.id}`, (r) => json(r, endpoint))
+  await page.route(`**/api/endpoints/${endpoint.id}/callbacks*`, (r) => {
+    const after = new URL(r.request().url()).searchParams.get('after')
+    if (!after) return json(r, { callbacks: [first] })
+    const fresh = pending
+    pending = []
+    return json(r, { callbacks: fresh })
+  })
+  await page.route(`**/api/endpoints/${endpoint.id}/callbacks/*`, (r) =>
+    json(r, {
+      ...first,
+      headers: { 'Content-Type': ['application/json'], 'X-Signature': ['abc123'] },
+      body: '{"hello":"world"}',
+      body_encoding: 'utf8',
+      remote_addr: '203.0.113.7',
+    }),
+  )
+
+  await page.goto(`/app/e/${endpoint.id}`)
+  const detail = page.getByRole('region', { name: 'Request detail' })
+  await expect(detail).toContainText('X-Signature')
+  await expect(detail).toContainText('"hello": "world"')
+
+  pending = [{ ...first, id: '0190a000-0000-7000-8000-000000000002', method: 'PUT', path: '/orders' }]
+  const requests = page.getByRole('list', { name: 'Received requests' }).getByRole('button')
+  await expect(requests).toHaveCount(2)
+  await expect(requests.first()).toContainText('PUT')
+})
