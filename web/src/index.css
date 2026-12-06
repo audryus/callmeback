@@ -276,3 +276,103 @@ html {
 .lang-menu a[aria-current='true'] {
   color: var(--accent-hi);
 }
+
+/* ---------- alert: an error, success or warning in the page ---------- */
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.alert svg {
+  flex: none;
+  margin-top: 1px;
+}
+.alert-error {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.08);
+  color: #fecaca;
+}
+.alert-success {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: #bbf7d0;
+}
+.alert-warning {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fde68a;
+}
+
+/* ---------- modal: native <dialog> over a blurred page ---------- */
+.modal {
+  width: min(440px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+.modal::backdrop {
+  background: rgba(2, 10, 6, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.modal[open] {
+  animation: modal-in 160ms ease-out;
+}
+.modal[open]::backdrop {
+  animation: modal-fade 160ms ease-out;
+}
+.modal-body {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+.modal-body h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.modal-body p {
+  margin: 0;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.btn-danger-solid {
+  background: #dc2626;
+  color: #fff;
+}
+.btn-danger-solid:hover {
+  background: #ef4444;
+}
+/* The page behind an open modal stays put. */
+:root:has(.modal[open]) {
+  overflow: hidden;
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes modal-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal[open],
+  .modal[open]::backdrop {
+    animation: none;
+  }
+}

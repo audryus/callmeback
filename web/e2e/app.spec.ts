@@ -203,6 +203,43 @@ test('anyone with the link sees the requests but cannot change the endpoint', as
   await expect(page.getByRole('link', { name: 'Get your own endpoint' })).toBeVisible()
 })
 
+test('the owner deletes the endpoint only after confirming, and a failure is explained', async ({ page }) => {
+  await signedIn(page)
+  const deletes: number[] = []
+  let failNext = true
+  await page.route(`**/api/endpoints/${endpoint.id}`, (r) => {
+    if (r.request().method() !== 'DELETE') return json(r, endpoint)
+    deletes.push(1)
+    if (failNext) {
+      failNext = false
+      return json(r, { error: { code: 'INTERNAL_ERROR', message: 'boom' } }, 500)
+    }
+    return r.fulfill({ status: 204 })
+  })
+  await page.route(`**/api/endpoints/${endpoint.id}/callbacks*`, (r) => json(r, { callbacks: [] }))
+  await page.route('**/api/endpoints', (r) => json(r, { endpoints: [] }))
+
+  await page.goto(`/e/${endpoint.id}`)
+  const dialog = page.getByRole('dialog', { name: 'Delete endpoint' })
+
+  // Cancel sends nothing.
+  await page.getByRole('button', { name: 'Delete endpoint' }).click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(deletes).toHaveLength(0)
+
+  // A failed delete keeps the dialog open and says why.
+  await page.getByRole('button', { name: 'Delete endpoint' }).click()
+  await dialog.getByRole('button', { name: 'Delete endpoint' }).click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Delete endpoint' }).click()
+  await expect(page).toHaveURL(/\/app$/)
+  expect(deletes).toHaveLength(2)
+})
+
 test('a German visitor signs in and stays in German', async ({ page }) => {
   let signed = false
   await page.route('**/api/auth/me', (r) =>
