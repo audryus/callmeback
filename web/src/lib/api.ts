@@ -66,6 +66,41 @@ export type Callback = Omit<CallbackSummary, 'size'> & {
   remote_addr: string
 }
 
+/** A forward of an endpoint to the user's URL ("callback" in the UI). Its
+ * fixed headers are secret: the API gives back their names only. */
+export type Forward = {
+  id: string
+  endpoint_id: string
+  name: string
+  url: string
+  idempotency_header: string
+  header_names: string[]
+  created_at: string
+}
+
+/** One try to send a delivery. status_code is 0 when no answer came. */
+export type Attempt = {
+  started_at: string
+  duration_ms: number
+  status_code: number
+  error: string
+  body: string
+  body_encoding: 'utf8' | 'base64'
+}
+
+/** One received request on its way to the forward's URL, with its newest attempts, oldest first. */
+export type Delivery = {
+  id: string
+  callback_id: string
+  method: string
+  path: string
+  received_at: string
+  status: 'pending' | 'delivered' | 'failed'
+  created_at: string
+  finished_at: string | null
+  attempts: Attempt[]
+}
+
 // The API's error codes in the page's language. The API's own message, in
 // English, is the fallback for a code the frontend doesn't know yet.
 const apiMessages: Record<string, () => string> = {
@@ -82,6 +117,10 @@ const apiMessages: Record<string, () => string> = {
   CALLBACK_NOT_FOUND: m.api_callback_not_found,
   PAYLOAD_TOO_LARGE: m.api_payload_too_large,
   ENDPOINT_LIMIT: m.api_endpoint_limit,
+  FORWARD_NOT_FOUND: m.api_forward_not_found,
+  FORWARD_LIMIT: m.api_forward_limit,
+  INVALID_URL: m.api_invalid_url,
+  INVALID_HEADER: m.api_invalid_header,
 }
 
 /** What to tell the user about a failed call. */

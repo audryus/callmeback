@@ -1,0 +1,118 @@
+-- CreateForward inserts a forward and returns its creation time.
+-- name: CreateForward :one
+INSERT INTO callmeback.forwards (id, user_id, endpoint_id, name, url, idempotency_header, headers)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING created_at;
+
+-- ListForwardsByUser reads a user's forwards, newest first.
+-- name: ListForwardsByUser :many
+SELECT id, user_id, endpoint_id, name, url, idempotency_header, headers, created_at
+FROM callmeback.forwards
+WHERE user_id = $1
+ORDER BY created_at DESC, id;
+
+-- GetForward reads one of a user's forwards.
+-- name: GetForward :one
+SELECT id, user_id, endpoint_id, name, url, idempotency_header, headers, created_at
+FROM callmeback.forwards
+WHERE id = $1 AND user_id = $2;
+
+-- DeleteForward deletes a user's forward and its deliveries. Zero rows: not
+-- the user's, or gone.
+-- name: DeleteForward :execrows
+DELETE FROM callmeback.forwards
+WHERE id = $1 AND user_id = $2;
+
+-- LockUserForwards holds, until the transaction ends, a lock on creating
+-- forwards for the user, so two creates can't both pass the limit check.
+-- name: LockUserForwards :exec
+SELECT pg_advisory_xact_lock(hashtextextended('callmeback.forwards:' || @user_id::text, 0));
+
+-- CountForwardsByUser counts the user's forwards.
+-- name: CountForwardsByUser :one
+SELECT count(*) FROM callmeback.forwards WHERE user_id = @user_id::uuid;
+
+-- IsEndpointOwner tells whether the endpoint is the user's.
+-- name: IsEndpointOwner :one
+SELECT EXISTS (SELECT 1 FROM callmeback.endpoints WHERE id = @id::uuid AND user_id = @user_id::uuid);
+
+-- DeleteDeliveriesBefore deletes deliveries queued before @before, with
+-- their attempts.
+-- name: DeleteDeliveriesBefore :execrows
+DELETE FROM callmeback.deliveries WHERE created_at < @before;
+
+-- LockClaims holds, until the transaction ends, the right to claim, so
+-- two workers can't both fill a forward's in-flight slots.
+-- name: LockClaims :exec
+SELECT pg_advisory_xact_lock(hashtextextended('callmeback.deliveries:claim', 0));
+
+-- ClaimDeliveries holds up to @max_rows pending deliveries whose lease has
+-- ended, oldest first, but never more than @per_forward in flight for one
+-- forward: a URL that hangs can't take every worker. Reads what they send.
+-- name: ClaimDeliveries :many
+WITH claimed AS (
+    UPDATE callmeback.deliveries d
+    SET lease_until = now() + make_interval(secs => @lease_seconds::int)
+    WHERE d.id IN (
+        SELECT ready.id
+        FROM (
+            SELECT p.id, p.forward_id, p.created_at, p.callback_id, @per_forward::int AS slots,
+                   row_number() OVER (PARTITION BY p.forward_id ORDER BY p.created_at, p.callback_id) AS n
+            FROM callmeback.deliveries p
+            WHERE p.status = 'pending' AND p.lease_until <= now()
+        ) AS ready
+        LEFT JOIN (
+            SELECT b.forward_id, count(*) AS in_flight
+            FROM callmeback.deliveries b
+            WHERE b.status = 'pending' AND b.lease_until > now()
+            GROUP BY b.forward_id
+        ) AS busy ON busy.forward_id = ready.forward_id
+        WHERE ready.n <= ready.slots - coalesce(busy.in_flight, 0)
+        ORDER BY ready.created_at, ready.callback_id
+        LIMIT @max_rows::int
+    )
+    RETURNING d.id, d.forward_id, d.callback_id, d.method, d.path, d.query, d.headers, d.body, d.received_at, d.created_at
+)
+SELECT claimed.id, claimed.forward_id, f.url, f.idempotency_header, f.headers AS forward_headers,
+       claimed.callback_id, claimed.method, claimed.path, claimed.query, claimed.headers, claimed.body, claimed.received_at
+FROM claimed
+JOIN callmeback.forwards f ON f.id = claimed.forward_id
+ORDER BY claimed.created_at, claimed.callback_id;
+
+-- InsertAttempt stores one try at a delivery.
+-- name: InsertAttempt :exec
+INSERT INTO callmeback.delivery_attempts (id, delivery_id, started_at, duration_ms, status_code, error, response_body)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- TrimAttempts deletes a delivery's attempts older than its newest @keep.
+-- name: TrimAttempts :exec
+DELETE FROM callmeback.delivery_attempts t
+WHERE t.delivery_id = sqlc.arg(delivery_id)::uuid
+  AND t.id <= (
+    SELECT a.id FROM callmeback.delivery_attempts a
+    WHERE a.delivery_id = sqlc.arg(delivery_id)::uuid
+    ORDER BY a.id DESC
+    OFFSET @keep::int LIMIT 1
+  );
+
+-- FinishDelivery marks a delivery delivered or failed.
+-- name: FinishDelivery :exec
+UPDATE callmeback.deliveries
+SET status = @status, finished_at = now()
+WHERE id = @id;
+
+-- ListDeliveries reads a forward's deliveries, newest first.
+-- name: ListDeliveries :many
+SELECT id, forward_id, callback_id, method, path, received_at, status, created_at, finished_at
+FROM callmeback.deliveries
+WHERE forward_id = $1
+ORDER BY created_at DESC, callback_id DESC;
+
+-- ListAttemptsByForward reads the attempts of a forward's deliveries,
+-- oldest first.
+-- name: ListAttemptsByForward :many
+SELECT a.delivery_id, a.started_at, a.duration_ms, a.status_code, a.error, a.response_body
+FROM callmeback.delivery_attempts a
+JOIN callmeback.deliveries d ON d.id = a.delivery_id
+WHERE d.forward_id = $1
+ORDER BY a.id;

@@ -7,14 +7,15 @@ description: Map of the callmeback repo - where things live, commands, architect
 
 CLAUDE.md holds the working rules; this is the map of the code.
 
-callmeback gives a signed-in user URLs (`PUBLIC_URL/c/{uuid}`) that catch callbacks/webhooks, and shows each request as it arrived: method, path, query, headers, body. One Go binary (Fiber v3) serves the JSON API, the capture route and the embedded React app.
+callmeback gives a signed-in user URLs (`PUBLIC_URL/c/{uuid}`) that catch callbacks/webhooks, and shows each request as it arrived: method, path, query, headers, body. A **forward** ("callback" in the UI) sends every request an endpoint receives on to the user's own URL, through an outbox, with retries. One Go binary (Fiber v3) serves the JSON API, the capture route and the embedded React app.
 
 | To change | Go to | Then |
 | --- | --- | --- |
 | A query | `postgres/query/*.sql` | `make sqlc`, see [Database](#database) |
 | The schema | `make migrate-create name=x` (`postgres/migration/`) | `make sqlc`; running migrations needs an explicit yes (CLAUDE.md) |
-| A model or service interface | root: `endpoint.go`, `callback.go`, `auth.go`, `session.go` | implement in `postgres/` or `supabase/` |
-| A service | `postgres/endpoint.go`, `callback.go`, `session.go` | see [Transactions](#transactions) |
+| A model or service interface | root: `endpoint.go`, `callback.go`, `forward.go`, `auth.go`, `session.go` | implement in `postgres/` or `supabase/` |
+| A service | `postgres/endpoint.go`, `callback.go`, `forward.go`, `session.go` | see [Transactions](#transactions) |
+| Sending forwards (worker, HTTP client, retries) | `forward/forward.go` | see [Forwards](#forwards) |
 | Sign-in with Supabase | `supabase/supabase.go` | only the backend knows Supabase |
 | A route or handler | `http/`, registered in `NewServer` (`http/server.go`) | see [Routes](#routes) |
 | Middleware, rate limits, CSP | `http/middleware.go`, `http/cookie.go` | see [Middleware](#middleware) |
@@ -56,11 +57,11 @@ Postgres tests need `CALLMEBACK_TEST_DATABASE_URL` (skipped otherwise: a bare `g
 - Postgres (Supabase), schema `callmeback`; goose table `callmeback_goose_db_version`. The database is shared with other apps: never touch other schemas.
 - Migrations: goose SQL files in `postgres/migration/`, embedded and run by `callmeback migrate` (`postgres/migrate.go`).
 - Queries: sqlc (pgx/v5) from `postgres/query/`; never edit generated `db.go`, `models.go`, `querier.go`, `*.sql.go`. UUIDs map to `string`, timestamps to `time.Time` (nullable → pointer).
-- Tables: `sessions` (tokens encrypted), `endpoints` (`last_callback_at` is kept up to date on capture, not computed), `callbacks` (FK cascade, body capped by a CHECK).
+- Tables: `sessions` (tokens encrypted), `endpoints` (`last_callback_at` is kept up to date on capture, not computed), `callbacks` (FK cascade, body capped by a CHECK), `forwards` (fixed headers sealed in `headers BYTEA`), `deliveries` (the outbox: its own copy of the request, no FK to callbacks so it outlives them), `delivery_attempts` (FK cascade, response body ≤ 1 KiB).
 
 ## Transactions
 
-`postgres.NewTxManager(db).Within(ctx, fn)` puts the tx in ctx under `callmeback.TxKey{}`; `db.Acquire(ctx)` returns it, else the pool. Services call `Acquire`, so they join a caller's transaction. `CreateCallback` inserts, touches the endpoint and trims to `MaxCallbacksPerEndpoint` (10) in one tx.
+`postgres.NewTxManager(db).Within(ctx, fn)` puts the tx in ctx under `callmeback.TxKey{}`; `db.Acquire(ctx)` returns it, else the pool. Services call `Acquire`, so they join a caller's transaction. `CreateCallback` inserts, touches the endpoint and trims to `MaxCallbacksPerEndpoint` (10) in one tx. `InsertCallback` is a data-modifying CTE that also queues one `deliveries` row per forward of the endpoint, so forwarding costs no extra round trip.
 
 ## Errors
 
@@ -73,10 +74,20 @@ Postgres tests need `CALLMEBACK_TEST_DATABASE_URL` (skipped otherwise: a bare `g
   - `GET /health`
   - `POST /auth/email`, `POST /auth/email/verify` (email OTP), `GET /auth/oauth/:provider` (github, google, microsoft) → Supabase → `GET /auth/callback`, `POST /auth/signout`, `GET /auth/me`
   - signed in: `GET|POST /endpoints` (POST past the limit → 409 `ENDPOINT_LIMIT`), `DELETE /endpoints/:id`, `DELETE /endpoints/:id/callbacks` (owner only, else `ENDPOINT_NOT_FOUND`)
+  - signed in, owner only (else `FORWARD_NOT_FOUND`): `GET|POST /forwards` (POST past the limit → 409 `FORWARD_LIMIT`; bad URL → `INVALID_URL`, bad header → `INVALID_HEADER`), `GET /forwards/:id` (the forward and its deliveries with attempts), `DELETE /forwards/:id`. Header values never go back: only `header_names`.
   - public, the link is the key: `GET /endpoints/:id` (`optionalUser`: `owner` is true for its owner), `GET /endpoints/:id/callbacks` (`?after=<id>` for polling), `GET /endpoints/:id/callbacks/:cid`
   - unknown `/api/*` → 404 JSON
 - `GET /robots.txt`, `/sitemap.xml`, `/llms.txt`: built once from `PUBLIC_URL` and the code's limits (`http/seo.go`).
 - Everything else: the SPA. `handleSPA` (also `GET /`) serves `index.html` with the head between its `<!-- seo -->` markers filled per language: landing pages (`/`, `/pt-BR/`, `/de/`) get title, description, canonical, hreflang, Open Graph (with the one English `/og.png`, 1200×630, `twitter:card` summary_large_image) and JSON-LD; every other page gets `noindex`. `/assets/*` cached a year, immutable.
+
+## Forwards
+
+- Outbox: capture queues `deliveries` (above). `forward.Worker.Run` (started in main) polls every second, claims free slots (`ClaimDeliveries`: under `LockClaims`, at most 2 in flight per forward, oldest first, 2-minute lease so a crashed worker's rows come back) and sends each in a goroutine.
+- Sending: resili7 `rhttp.NewRetryMiddleware` only (no hedge, breaker, limiter or budget): 3 attempts, 10 s each, 4xx is final. Every attempt is recorded; a delivery keeps its last 3. On shutdown an interrupted delivery stays pending. resili7 quirks and workarounds: ERRORS.md.
+- The request: method, body and the captured headers (hop-by-hop ones dropped), path appended to the forward URL, query merged; then the fixed headers, then the idempotency header (default `Idempotency-Key`) = the callback's UUID, the same on every retry.
+- `forward.NewHTTPClient`: SSRF guard in the dialer's `Control` (refuses non-public IPs after DNS), no proxy, no redirects. `ValidateForward` also refuses non-public literal IPs. Postgres test forwards point at 127.0.0.1 so a running dev worker never sends them anywhere.
+- Fixed header values are AES-256-GCM sealed with a key derived (HKDF) from `CALLMEBACK_SESSION_KEY`, AAD = forward ID. Rotating that key makes existing forwards undeliverable (marked failed).
+- Retention: `deleteOldMessages` in main, every minute: callbacks older than 2 h (`MessageRetention`), deliveries older than 24 h (`DeliveryRetention`).
 
 ## Sessions
 
@@ -91,7 +102,7 @@ recover → requestid → slog request log → helmet (CSP, X-Frame-Options DENY
 `web/`: React 19 + TS + Vite, embedded via `web/embed.go`. SvelteKit-style file routes on React Router (`web/src/lib/router.tsx`):
 
 - `routes/+page.tsx` → `/`; `routes/e/[id]/+page.tsx` → `/e/:id` (the public inspector); `+layout.tsx` wraps its folder with `<Outlet />`.
-- `/app` (behind the auth guard) lists the user's endpoint; `/e/:id` is outside it, so anyone with the link opens it, and shows clear/delete only when `owner`.
+- `/app` (behind the auth guard) has a left menu (`routes/app/+layout.tsx`: Endpoints, Callbacks; a row of tabs under the top bar at ≤860px). `/app` lists the user's endpoint, `/app/callbacks` the callback (create form while there is none), `/app/callbacks/:id` its deliveries and attempts (polled every 2 s); `/e/:id` is outside it, so anyone with the link opens it, and shows clear/delete only when `owner`.
 - The capture URL shown is `captureUrl(id)` (`lib/api.ts`): the page's own origin + `/c/{id}`, not the API's `url` (built from `PUBLIC_URL`, wrong when you run Go alone on :8080 with `PUBLIC_URL` on Vite's :5173).
 - Live updates are polling: the inspector asks `?after=<newest id>` every 2 s (`pollEvery`). No SSE or WebSocket.
 - A route file default-exports its component and may export `load` (a loader; read it with `useLoaderData`). `routes/app/+layout.tsx`'s `load` is the auth guard.
@@ -119,14 +130,15 @@ Fiber (fasthttp) reuses a request's memory for the next one. Anything kept after
 
 ### Race tests
 
-`make test` runs Go with `-race`. Concurrency tests: `TestConcurrentCallbacksAreStoredIntact` (http), `TestConcurrentCallbacksKeepTheLimit` and `TestFreeUserGetsOneEndpointEvenWhenCreatingAtOnce` (postgres). A race test against Postgres must call `warmPool` and release goroutines together from a closed channel: otherwise connections open one by one and nothing races (the endpoint-limit test passed without its lock until it did).
+`make test` runs Go with `-race`. Concurrency tests: `TestConcurrentCallbacksAreStoredIntact` (http), `TestConcurrentCallbacksKeepTheLimit` , `TestFreeUserGetsOneEndpointEvenWhenCreatingAtOnce` and `TestFreeUserGetsOneForwardEvenWhenCreatingAtOnce` (postgres). A race test against Postgres must call `warmPool` and release goroutines together from a closed channel: otherwise connections open one by one and nothing races (the endpoint-limit test passed without its lock until it did).
 
 ## Product rules
 
 - Free plan (the only one): **one endpoint per user** (`MaxEndpointsPerUser`), enforced in `postgres.CreateEndpoint` under a per-user advisory lock, so concurrent creates can't pass it.
 - **An endpoint is public:** anyone with its ID may send to `/c/{id}` and read what arrived at `/e/{id}`. No API key, no auth. The capture URL and the inspector share the ID, so whoever has one can use both.
 - Endpoint IDs are UUIDv4 (unguessable); callback IDs are UUIDv7 (time ordered, so `after=` polling works).
-- Bodies up to 1 MiB (larger → 413); an endpoint keeps its newest 10 callbacks (free plan).
+- Bodies up to 1 MiB (larger → 413); an endpoint keeps its newest 10 callbacks, for 2 hours (free plan).
+- **One forward per user** (`MaxForwardsPerUser`, per-user advisory lock), from one of the user's own endpoints to a public http(s) URL, with up to 10 fixed headers. Each delivery: up to 3 attempts, last 3 kept, deleted after 24 h. Only the owner sees or deletes a forward.
 - Only the owner clears or deletes an endpoint; for anyone else those answer `ENDPOINT_NOT_FOUND`.
 - Bodies are stored as sent; non-UTF-8 bodies are returned base64 with `body_encoding`.
 - Sessions last 30 days. Sign-in only by email code or GitHub/Google/Microsoft; no passwords.

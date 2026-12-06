@@ -2,9 +2,6 @@ package postgres
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,57 +18,31 @@ var _ callmeback.SessionService = (*SessionService)(nil)
 // tokens encrypted (see seal).
 type SessionService struct {
 	db     *DB
-	aead   cipher.AEAD
+	sealer *callmeback.Sealer
 	logger *slog.Logger
 }
 
 // NewSessionService returns a SessionService that encrypts the provider's
-// tokens with key, 32 bytes (AES-256-GCM).
+// tokens with key, 32 bytes.
 func NewSessionService(db *DB, key []byte, logger *slog.Logger) (*SessionService, error) {
-	if len(key) != 32 {
-		return nil, fmt.Errorf("session key is %d bytes, want 32", len(key))
-	}
-	block, err := aes.NewCipher(key)
+	sealer, err := callmeback.NewSealer(key)
 	if err != nil {
 		return nil, err
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	return &SessionService{db: db, aead: aead, logger: logger.With("component", "session_service")}, nil
+	return &SessionService{db: db, sealer: sealer, logger: logger.With("component", "session_service")}, nil
 }
 
-// sealVersion starts every sealed token: the key and format it was sealed
-// with, so a rotated key can tell its tokens from the old key's.
-const sealVersion = 1
-
-// errUnreadableToken is a stored token that doesn't open with the key: the
-// key changed or the row was tampered with.
-var errUnreadableToken = errors.New("stored token unreadable")
-
-// seal encrypts token as version || nonce || ciphertext. The session ID and
-// which token it is are authenticated with it, so a sealed token copied to
-// another session, or swapped with the other token, doesn't open.
+// seal encrypts token. The session ID and which token it is are bound to
+// it, so a sealed token copied to another session, or swapped with the
+// other token, doesn't open.
 func (s *SessionService) seal(sessionID, which, token string) []byte {
-	out := make([]byte, 1, 1+s.aead.NonceSize()+len(token)+s.aead.Overhead())
-	out[0] = sealVersion
-	out = append(out, make([]byte, s.aead.NonceSize())...)
-	rand.Read(out[1:]) // never fails (crypto/rand)
-	return s.aead.Seal(out, out[1:], []byte(token), []byte(sessionID+"/"+which))
+	return s.sealer.Seal([]byte(token), sessionID+"/"+which)
 }
 
 // open decrypts what seal returned.
 func (s *SessionService) open(sessionID, which string, sealed []byte) (string, error) {
-	n := 1 + s.aead.NonceSize()
-	if len(sealed) < n || sealed[0] != sealVersion {
-		return "", errUnreadableToken
-	}
-	token, err := s.aead.Open(nil, sealed[1:n], sealed[n:], []byte(sessionID+"/"+which))
-	if err != nil {
-		return "", errUnreadableToken
-	}
-	return string(token), nil
+	token, err := s.sealer.Open(sealed, sessionID+"/"+which)
+	return string(token), err
 }
 
 // CreateSession stores s.

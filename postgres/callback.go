@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -25,8 +26,10 @@ func NewCallbackService(db *DB) *CallbackService {
 }
 
 // CreateCallback stores c with a new UUIDv7 ID, records its arrival on the
-// endpoint, and deletes the endpoint's callbacks beyond the newest
-// MaxCallbacksPerEndpoint, all in one transaction. An endpoint deleted
+// endpoint, queues a delivery to each of its forwards (the outbox), and
+// deletes the
+// endpoint's callbacks beyond the newest MaxCallbacksPerEndpoint, all in
+// one transaction. An endpoint deleted
 // meanwhile is ErrEndpointNotFound.
 func (s *CallbackService) CreateCallback(ctx context.Context, c *callmeback.Callback) error {
 	c.ID = uuid.NewV7().String()
@@ -125,4 +128,10 @@ func (s *CallbackService) FindCallback(ctx context.Context, endpointID, id strin
 // DeleteCallbacks deletes every callback of an endpoint.
 func (s *CallbackService) DeleteCallbacks(ctx context.Context, endpointID string) error {
 	return New(s.db.Acquire(ctx)).DeleteCallbacks(ctx, endpointID)
+}
+
+// DeleteCallbacksBefore deletes the callbacks that arrived before before,
+// and returns how many.
+func (s *CallbackService) DeleteCallbacksBefore(ctx context.Context, before time.Time) (int64, error) {
+	return New(s.db.Acquire(ctx)).DeleteCallbacksBefore(ctx, before)
 }

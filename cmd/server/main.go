@@ -13,6 +13,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/audryus/callmeback"
+	"github.com/audryus/callmeback/forward"
 	"github.com/audryus/callmeback/http"
 	"github.com/audryus/callmeback/postgres"
 	"github.com/audryus/callmeback/supabase"
@@ -71,7 +72,23 @@ func main() {
 	server.EndpointService = postgres.NewEndpointService(db, logger)
 	server.CallbackService = postgres.NewCallbackService(db)
 
+	forwards, err := postgres.NewForwardService(db, cfg.SessionKey, logger)
+	if err != nil {
+		logger.Error("cannot create forward service", slog.Any("error", err))
+		os.Exit(1)
+	}
+	server.ForwardService = forwards
+
 	stopCleanup := cleanExpiredSessions(sessions, logger)
+	stopMessageCleanup := deleteOldMessages(server.CallbackService, forwards, logger)
+
+	// The forward worker sends captured callbacks on to the users' URLs.
+	workerCtx, stopWorker := context.WithCancel(context.Background())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		forward.NewWorker(forward.NewHTTPClient(), forwards, logger).Run(workerCtx)
+	}()
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -91,6 +108,9 @@ func main() {
 
 	logger.Info("shutting down")
 	stopCleanup()
+	stopMessageCleanup()
+	stopWorker()
+	<-workerDone
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Stop(ctx); err != nil {
@@ -125,6 +145,40 @@ func cleanExpiredSessions(sessions callmeback.SessionService, logger *slog.Logge
 					continue
 				}
 				logger.Info("expired sessions deleted", slog.Int64("count", n))
+			}
+		}
+	}()
+	return cancel
+}
+
+// messageCleanupInterval is how often old callbacks and deliveries are
+// deleted: they outlive their retention by at most this.
+const messageCleanupInterval = time.Minute
+
+// deleteOldMessages deletes, every messageCleanupInterval, the callbacks
+// older than MessageRetention and the deliveries older than
+// DeliveryRetention, until the returned func is called.
+func deleteOldMessages(callbacks callmeback.CallbackService, deliveries callmeback.DeliveryService, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		ticker := time.NewTicker(messageCleanupInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				now := time.Now()
+				if n, err := callbacks.DeleteCallbacksBefore(ctx, now.Add(-callmeback.MessageRetention)); err != nil {
+					logger.Error("cannot delete old callbacks", slog.Any("error", err))
+				} else if n > 0 {
+					logger.Info("old callbacks deleted", slog.Int64("count", n))
+				}
+				if n, err := deliveries.DeleteDeliveriesBefore(ctx, now.Add(-callmeback.DeliveryRetention)); err != nil {
+					logger.Error("cannot delete old deliveries", slog.Any("error", err))
+				} else if n > 0 {
+					logger.Info("old deliveries deleted", slog.Int64("count", n))
+				}
 			}
 		}
 	}()

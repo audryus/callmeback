@@ -106,7 +106,7 @@ func TestCrawlersFindTheSitemapAndStayOutOfTheAPIAndCaptures(t *testing.T) {
 // limits the server enforces.
 func TestLLMsTxtExplainsHowToSendToAnEndpoint(t *testing.T) {
 	code, txt := fetch(t, seoServer(), "/llms.txt")
-	for _, want := range []string{"# callmeback", testPublicURL + "/c/{uuid}", "1 MiB", "120 requests a minute", "newest 10", testPublicURL + "/pt-BR/"} {
+	for _, want := range []string{"# callmeback", testPublicURL + "/c/{uuid}", "1 MiB", "120 requests a minute", "newest 10 requests for 2 hours", testPublicURL + "/pt-BR/"} {
 		if code != 200 || !strings.Contains(txt, want) {
 			t.Errorf("%d, llms.txt misses %q:\n%s", code, want, txt)
 		}

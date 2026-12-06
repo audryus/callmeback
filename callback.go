@@ -17,6 +17,10 @@ const (
 
 	// MaxCallbacksPage is the most callbacks one list call returns.
 	MaxCallbacksPage = 100
+
+	// MessageRetention is how long a callback is kept: older ones are
+	// deleted by a periodic cleanup, whatever MaxCallbacksPerEndpoint.
+	MessageRetention = 2 * time.Hour
 )
 
 // Callback is one HTTP request received by an endpoint, stored as it arrived.
@@ -47,8 +51,9 @@ type CallbackFilter struct {
 
 // CallbackService stores the callbacks.
 type CallbackService interface {
-	// CreateCallback stores c, setting its ID, and deletes the endpoint's
-	// oldest callbacks beyond MaxCallbacksPerEndpoint.
+	// CreateCallback stores c, setting its ID, queues its delivery to each
+	// forward of the endpoint, and deletes the endpoint's oldest callbacks
+	// beyond MaxCallbacksPerEndpoint.
 	CreateCallback(ctx context.Context, c *Callback) error
 
 	// FindCallbacks returns the callbacks the filter selects, as summaries:
@@ -61,6 +66,10 @@ type CallbackService interface {
 
 	// DeleteCallbacks deletes every callback of endpointID.
 	DeleteCallbacks(ctx context.Context, endpointID string) error
+
+	// DeleteCallbacksBefore deletes the callbacks that arrived before
+	// before, and returns how many.
+	DeleteCallbacksBefore(ctx context.Context, before time.Time) (int64, error)
 }
 
 // CallbackSummary is a Callback in a list: no headers or body.

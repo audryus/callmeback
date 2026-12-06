@@ -1,3 +1,5 @@
+github.com/audryus/resili7 v1.2.0 h1:3sCtdXTG54CdmwT7A3sc0GP5/KVsnXC1hAVAyfJtE2k=
+github.com/audryus/resili7 v1.2.0/go.mod h1:DltoWLI7cxgmYZ2Q7vIdzVlmKVRHC1+NnT44yzEH9Ic=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=

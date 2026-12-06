@@ -69,6 +69,7 @@ The layout follows Ben Johnson's [Standard Package Layout](https://www.gobeyond.
 http/                    Fiber server: API, /c/ capture, sessions, middleware, embedded SPA
 postgres/                services on pgx; goose migrations and sqlc queries
 supabase/                Supabase Auth client (email code, OAuth with PKCE, refresh, sign-out)
+forward/                 outbox worker and HTTP client that forward captures to the user's URL (resili7 retries)
 cmd/server/              main: loads .env and config, migrate subcommand, serves, shuts down gracefully
 web/                     React app (Vite); embed.go embeds web/dist
   src/routes/            file routes, SvelteKit style: +page.tsx, +layout.tsx, [id]
@@ -76,7 +77,7 @@ web/                     React app (Vite); embed.go embeds web/dist
   e2e/                   Playwright tests
 ```
 
-Routes under `/api` are the JSON API (auth, endpoints, callbacks). The inspector polls for new requests every 2 seconds. Unknown `/api/...` paths return 404. `/c/{uuid}` captures any method, from anywhere: bodies up to 1 MiB, newest 10 per endpoint (free plan). Every other path serves the React app, so client-side routes work on reload.
+Routes under `/api` are the JSON API (auth, endpoints, callbacks, forwards). The inspector polls for new requests every 2 seconds. Unknown `/api/...` paths return 404. `/c/{uuid}` captures any method, from anywhere: bodies up to 1 MiB, newest 10 per endpoint, kept for 2 hours (free plan). A forward ("callback" in the app) resends each capture to the user's URL: up to 3 attempts, its last 3 attempts kept, deleted after 24 hours. Every other path serves the React app, so client-side routes work on reload.
 
 ### Supabase setup
 

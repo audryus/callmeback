@@ -25,6 +25,10 @@ var statusByCode = map[string]int{
 	callmeback.CodeCallbackNotFound: fiber.StatusNotFound,
 	callmeback.CodePayloadTooLarge:  fiber.StatusRequestEntityTooLarge,
 	callmeback.CodeEndpointLimit:    fiber.StatusConflict,
+	callmeback.CodeForwardNotFound:  fiber.StatusNotFound,
+	callmeback.CodeForwardLimit:     fiber.StatusConflict,
+	callmeback.CodeInvalidURL:       fiber.StatusBadRequest,
+	callmeback.CodeInvalidHeader:    fiber.StatusBadRequest,
 }
 
 // errorBody is the body of every error response:

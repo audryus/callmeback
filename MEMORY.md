@@ -26,3 +26,15 @@
 - **Link preview** (2026-12-06): one English `og.png` for all languages (user's choice), rendered from `web/scripts/og-image.mjs` so it can be rebuilt. Rejected: an image per language (three files to keep in step for little gain).
 - **Dialogs** (2026-12-06): own `Modal`/`ConfirmDialog` on the native `<dialog>` with a blurred `::backdrop`, replacing `window.confirm` (user: "browser alert... that's terrible"). Rejected: a dialog library (the browser already traps focus and handles Esc).
 - **Capture URL from the page's origin** (2026-12-06): the frontend shows `location.origin + /c/{id}`, not the API's `url`, which is wrong when Go runs alone with `PUBLIC_URL` on Vite's port.
+
+## 2026-12-06: forwards ("callbacks" in the UI)
+
+- **Forward = a target on an endpoint** (name, URL, fixed headers), not a second receive URL. Code name `Forward` because `Callback` already means a captured request. One per user (free), advisory lock like endpoints.
+- **Outbox**: `deliveries` rows are inserted in the capture tx with their **own copy of the request** (`INSERT … SELECT`, no extra round trip), because deliveries are kept 24 h and captures 2 h. `callback_id` (no FK) is the idempotency key.
+- **Retries only inside resili7** (3 attempts, 1 s/2 s), each attempt recorded; no outbox rescheduling. Rejected: hedge (duplicate sends); shared breaker/limiter/budget (one user's dead URL would block everyone).
+- **Idempotency header**: user-defined name, default `Idempotency-Key` (IETF draft, Stripe); value = callback ID.
+- **Security**: fixed headers sealed AES-256-GCM with an HKDF key derived from `CALLMEBACK_SESSION_KEY` (no new config; rotating that key makes forward headers unreadable); values never returned to the browser. SSRF: dialer `Control` refuses non-public IPs after DNS (incl. CGNAT/Tailscale, link-local metadata); no proxy, no redirects.
+- **Retention by age (reverses "Rejected: a cleanup job")**: user asked for captures deleted after 2 h and deliveries after 24 h; only a job removes them from idle endpoints. `deleteOldMessages` in main, every minute. The count caps for captures (10) and attempts (3 per delivery) stay; deliveries have no count cap (user: "we keep the last 3 attempt, after 24 all is removed. free plan tho.").
+- **Option A, retry only** (user chose it): no hedge, breaker, limiter or budget. Per-forward in-flight cap of 2 instead, in `ClaimDeliveries` under `LockClaims` (advisory xact lock). Rejected: a shared breaker (one bad target would trip it for everyone).
+- **Queueing inside `InsertCallback`** (data-modifying CTE): no extra round trip, capture benchmark at trunk parity. Rejected: a separate QueueDeliveries call (+11%, 62 vs 54 allocs).
+- **UI**: a left menu in `/app` (Endpoints, Callbacks), tabs under the top bar at ≤860px. `/app` stays the endpoint page; callbacks at `/app/callbacks` and `/app/callbacks/:id` (deliveries as `<details>`, polled every 2 s). Editing a callback is not built: delete and recreate.

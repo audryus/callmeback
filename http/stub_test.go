@@ -236,12 +236,71 @@ func (m *memEndpoints) DeleteCallbacks(_ context.Context, endpointID string) err
 	return nil
 }
 
+func (m *memEndpoints) DeleteCallbacksBefore(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
 // testServer is a Server on stubs, with handles on them.
 type testServer struct {
 	*Server
 	auth      *stubAuth
 	sessions  *memSessions
 	endpoints *memEndpoints
+	forwards  *memForwards
+}
+
+// memForwards is a ForwardService in memory. It doesn't check the limit
+// or the endpoint's owner: postgres tests cover those.
+type memForwards struct {
+	mu   sync.Mutex
+	byID map[string]*callmeback.Forward
+}
+
+func (m *memForwards) CreateForward(_ context.Context, f *callmeback.Forward) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f.ID = uuid.NewV4().String()
+	f.CreatedAt = time.Now()
+	copy := *f
+	m.byID[f.ID] = &copy
+	return nil
+}
+
+func (m *memForwards) FindForwardsByUser(_ context.Context, userID string) ([]*callmeback.Forward, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*callmeback.Forward
+	for _, f := range m.byID {
+		if f.UserID == userID {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+func (m *memForwards) FindForward(_ context.Context, id, userID string) (*callmeback.Forward, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f := m.byID[id]
+	if f == nil || f.UserID != userID {
+		return nil, callmeback.ErrForwardNotFound
+	}
+	return f, nil
+}
+
+func (m *memForwards) DeleteForward(_ context.Context, id, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f := m.byID[id]
+	if f == nil || f.UserID != userID {
+		return callmeback.ErrForwardNotFound
+	}
+	delete(m.byID, id)
+	return nil
+}
+
+func (m *memForwards) FindDeliveries(context.Context, string) ([]*callmeback.Delivery, error) {
+	return nil, nil
 }
 
 func newTestServer(db stubDB) *testServer {
@@ -254,6 +313,7 @@ func newTestServer(db stubDB) *testServer {
 		auth:      &stubAuth{},
 		sessions:  &memSessions{byHash: map[string]*callmeback.Session{}},
 		endpoints: &memEndpoints{endpoints: map[string]*callmeback.Endpoint{}, callbacks: map[string][]*callmeback.Callback{}},
+		forwards:  &memForwards{byID: map[string]*callmeback.Forward{}},
 	}
 	ts.PublicURL = testPublicURL
 	ts.Database = db
@@ -263,6 +323,7 @@ func newTestServer(db stubDB) *testServer {
 	ts.SessionService = ts.sessions
 	ts.EndpointService = ts.endpoints
 	ts.CallbackService = ts.endpoints
+	ts.ForwardService = ts.forwards
 	return ts
 }
 

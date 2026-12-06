@@ -17,6 +17,10 @@ const (
 	CodeCallbackNotFound = "CALLBACK_NOT_FOUND"
 	CodePayloadTooLarge  = "PAYLOAD_TOO_LARGE"
 	CodeEndpointLimit    = "ENDPOINT_LIMIT"
+	CodeForwardNotFound  = "FORWARD_NOT_FOUND"
+	CodeForwardLimit     = "FORWARD_LIMIT"
+	CodeInvalidURL       = "INVALID_URL"
+	CodeInvalidHeader    = "INVALID_HEADER"
 )
 
 // Error is an application error. Code is machine-readable and Message is safe
@@ -46,4 +50,8 @@ var (
 	ErrCallbackNotFound = &Error{CodeCallbackNotFound, "This callback doesn't exist."}
 	ErrPayloadTooLarge  = &Error{CodePayloadTooLarge, "The body is larger than 1 MiB."}
 	ErrEndpointLimit    = &Error{CodeEndpointLimit, "The free plan has one endpoint. Delete it to create another."}
+	ErrForwardNotFound  = &Error{CodeForwardNotFound, "This callback doesn't exist."}
+	ErrForwardLimit     = &Error{CodeForwardLimit, "The free plan has one callback. Delete it to create another."}
+	ErrInvalidURL       = &Error{CodeInvalidURL, "The URL must be a public http or https address."}
+	ErrInvalidHeader    = &Error{CodeInvalidHeader, "A header name or value is not allowed."}
 )

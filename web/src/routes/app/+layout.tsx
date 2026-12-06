@@ -1,5 +1,5 @@
-import { Link, Outlet, redirect, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react-router'
-import { LogOut } from 'lucide-react'
+import { Link, NavLink, Outlet, redirect, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react-router'
+import { Inbox, LogOut, Send } from 'lucide-react'
 import { Logo } from '../../components/BrandIcons'
 import { LanguageSwitch } from '../../components/LanguageSwitch'
 import { api, ApiError, type User } from '../../lib/api'
@@ -48,9 +48,21 @@ export default function AppLayout() {
           </button>
         </div>
       </header>
-      <main className="container app-main">
-        <Outlet />
-      </main>
+      <div className="container app-shell">
+        <nav className="app-menu" aria-label={m.nav_menu()}>
+          <NavLink to="/app" end className="app-menu-item">
+            <Inbox size={18} aria-hidden="true" />
+            {m.endpoints()}
+          </NavLink>
+          <NavLink to="/app/callbacks" className="app-menu-item">
+            <Send size={18} aria-hidden="true" />
+            {m.callbacks()}
+          </NavLink>
+        </nav>
+        <main className="app-main">
+          <Outlet />
+        </main>
+      </div>
     </>
   )
 }

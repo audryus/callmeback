@@ -10,46 +10,89 @@ import (
 )
 
 type Querier interface {
+	// ClaimDeliveries holds up to @max_rows pending deliveries whose lease has
+	// ended, oldest first, but never more than @per_forward in flight for one
+	// forward: a URL that hangs can't take every worker. Reads what they send.
+	ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams) ([]ClaimDeliveriesRow, error)
 	// CountEndpointsByUser counts the user's endpoints.
 	CountEndpointsByUser(ctx context.Context, userID string) (int64, error)
+	// CountForwardsByUser counts the user's forwards.
+	CountForwardsByUser(ctx context.Context, userID string) (int64, error)
 	// CreateEndpoint inserts an endpoint and returns its creation time.
 	CreateEndpoint(ctx context.Context, arg CreateEndpointParams) (time.Time, error)
+	// CreateForward inserts a forward and returns its creation time.
+	CreateForward(ctx context.Context, arg CreateForwardParams) (time.Time, error)
 	// CreateSession inserts a signed-in user's session.
 	CreateSession(ctx context.Context, arg CreateSessionParams) error
 	// DeleteCallbacks empties an endpoint.
 	DeleteCallbacks(ctx context.Context, endpointID string) error
+	// DeleteCallbacksBefore deletes the callbacks that arrived before @before.
+	DeleteCallbacksBefore(ctx context.Context, before time.Time) (int64, error)
+	// DeleteDeliveriesBefore deletes deliveries queued before @before, with
+	// their attempts.
+	DeleteDeliveriesBefore(ctx context.Context, before time.Time) (int64, error)
 	// DeleteEndpoint deletes a user's endpoint; its callbacks go with it
 	// (ON DELETE CASCADE). Zero rows: not the user's, or gone.
 	DeleteEndpoint(ctx context.Context, arg DeleteEndpointParams) (int64, error)
 	// DeleteExpiredSessions deletes the sessions that expired before a time.
 	DeleteExpiredSessions(ctx context.Context, expiresAt time.Time) (int64, error)
+	// DeleteForward deletes a user's forward and its deliveries. Zero rows: not
+	// the user's, or gone.
+	DeleteForward(ctx context.Context, arg DeleteForwardParams) (int64, error)
 	// DeleteSession signs out: it deletes the session of a token, returning what
 	// Supabase needs to end its own.
 	DeleteSession(ctx context.Context, tokenHash []byte) (DeleteSessionRow, error)
+	// FinishDelivery marks a delivery delivered or failed.
+	FinishDelivery(ctx context.Context, arg FinishDeliveryParams) error
 	// GetCallback reads one callback of an endpoint, whole.
 	GetCallback(ctx context.Context, arg GetCallbackParams) (CallmebackCallback, error)
 	// GetEndpoint reads an endpoint with how many callbacks it holds and when
 	// the last one arrived.
 	GetEndpoint(ctx context.Context, id string) (GetEndpointRow, error)
+	// GetForward reads one of a user's forwards.
+	GetForward(ctx context.Context, arg GetForwardParams) (CallmebackForward, error)
 	// GetSessionByTokenHash finds an unexpired session by its token's SHA-256
 	// hash.
 	GetSessionByTokenHash(ctx context.Context, arg GetSessionByTokenHashParams) (GetSessionByTokenHashRow, error)
-	// InsertCallback stores a received request.
+	// InsertAttempt stores one try at a delivery.
+	InsertAttempt(ctx context.Context, arg InsertAttemptParams) error
+	// InsertCallback stores a received request and queues a delivery of it to
+	// each forward of its endpoint (the outbox), with a copy of the request:
+	// deliveries outlive callbacks. One statement, so capture pays no extra
+	// round trip; an endpoint without forwards costs one index probe.
+	// Postgres 17 has no uuidv7(), so delivery IDs are v4.
 	InsertCallback(ctx context.Context, arg InsertCallbackParams) error
+	// IsEndpointOwner tells whether the endpoint is the user's.
+	IsEndpointOwner(ctx context.Context, arg IsEndpointOwnerParams) (bool, error)
+	// ListAttemptsByForward reads the attempts of a forward's deliveries,
+	// oldest first.
+	ListAttemptsByForward(ctx context.Context, forwardID string) ([]ListAttemptsByForwardRow, error)
 	// ListCallbacks reads an endpoint's callbacks, newest first, without headers
 	// or body; with @after, only those newer than it (polling).
 	ListCallbacks(ctx context.Context, arg ListCallbacksParams) ([]ListCallbacksRow, error)
+	// ListDeliveries reads a forward's deliveries, newest first.
+	ListDeliveries(ctx context.Context, forwardID string) ([]ListDeliveriesRow, error)
 	// ListEndpointsByUser reads a user's endpoints, newest first, like
 	// GetEndpoint.
 	ListEndpointsByUser(ctx context.Context, userID string) ([]ListEndpointsByUserRow, error)
+	// ListForwardsByUser reads a user's forwards, newest first.
+	ListForwardsByUser(ctx context.Context, userID string) ([]CallmebackForward, error)
+	// LockClaims holds, until the transaction ends, the right to claim, so
+	// two workers can't both fill a forward's in-flight slots.
+	LockClaims(ctx context.Context) error
 	// LockSession reads a session and locks it until the transaction ends, so
 	// that simultaneous requests refresh its tokens once.
 	LockSession(ctx context.Context, id string) (LockSessionRow, error)
 	// LockUserEndpoints holds, until the transaction ends, a lock on creating
 	// endpoints for the user, so two creates can't both pass the limit check.
 	LockUserEndpoints(ctx context.Context, userID string) error
+	// LockUserForwards holds, until the transaction ends, a lock on creating
+	// forwards for the user, so two creates can't both pass the limit check.
+	LockUserForwards(ctx context.Context, userID string) error
 	// TouchEndpoint records when an endpoint's newest callback arrived.
 	TouchEndpoint(ctx context.Context, arg TouchEndpointParams) error
+	// TrimAttempts deletes a delivery's attempts older than its newest @keep.
+	TrimAttempts(ctx context.Context, arg TrimAttemptsParams) error
 	// TrimCallbacks deletes an endpoint's callbacks older than its newest @keep.
 	TrimCallbacks(ctx context.Context, arg TrimCallbacksParams) error
 	// UpdateSessionTokens stores the tokens of a refresh.

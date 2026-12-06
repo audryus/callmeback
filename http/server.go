@@ -37,6 +37,7 @@ type Server struct {
 	SessionService  callmeback.SessionService
 	EndpointService callmeback.EndpointService
 	CallbackService callmeback.CallbackService
+	ForwardService  callmeback.ForwardService
 }
 
 // NewServer returns a server for addr with every route registered.
@@ -84,6 +85,12 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 	api.Get("/endpoints/:id/callbacks", s.handleListCallbacks)
 	api.Delete("/endpoints/:id/callbacks", s.requireUser, s.handleDeleteCallbacks)
 	api.Get("/endpoints/:id/callbacks/:cid", s.handleGetCallback)
+
+	// forwards ("callbacks" in the UI) hold secrets: owner only.
+	api.Get("/forwards", s.requireUser, s.handleListForwards)
+	api.Post("/forwards", s.requireUser, s.handleCreateForward)
+	api.Get("/forwards/:id", s.requireUser, s.handleGetForward)
+	api.Delete("/forwards/:id", s.requireUser, s.handleDeleteForward)
 
 	// Unknown API routes are real 404s, not the SPA.
 	api.Use(func(c fiber.Ctx) error { return fiber.ErrNotFound })

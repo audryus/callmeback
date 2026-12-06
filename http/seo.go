@@ -75,7 +75,7 @@ func (s *Server) buildSite() (*site, error) {
 	var llms bytes.Buffer
 	if err := llmsTemplate.Execute(&llms, map[string]any{
 		"URL": s.PublicURL, "MaxBody": callmeback.MaxCallbackBody >> 20, "PerMinute": callbacksPerEndpointMinute,
-		"Keep": callmeback.MaxCallbacksPerEndpoint, "Locales": locales, "Home": s.home,
+		"Keep": callmeback.MaxCallbacksPerEndpoint, "KeepHours": int(callmeback.MessageRetention.Hours()), "Locales": locales, "Home": s.home,
 	}); err != nil {
 		return nil, err
 	}
@@ -182,7 +182,7 @@ var llmsTemplate = template.Must(template.New("llms").Parse(`# callmeback
 - The reply is ` + "`200 OK`" + ` with ` + "`{\"ok\":true,\"id\":\"<request id>\"}`" + `, so the sender counts the delivery as done.
 - Bodies up to {{.MaxBody}} MiB; a larger one is refused with 413.
 - Up to {{.PerMinute}} requests a minute per endpoint; more are refused with 429 and Retry-After.
-- An endpoint keeps its newest {{.Keep}} requests; older ones are deleted.
+- An endpoint keeps its newest {{.Keep}} requests for {{.KeepHours}} hours; older ones are deleted.
 
 Example:
 
