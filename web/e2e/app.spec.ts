@@ -358,3 +358,39 @@ test('signing out asks first, and cancelling keeps the user signed in', async ({
   await expect(page).toHaveURL(/\/$/)
   expect(signedOut).toBe(true)
 })
+
+for (const width of [360, 390]) {
+  test(`the app's top bar fits a ${width} px phone`, async ({ page }) => {
+    await signedIn(page)
+    await page.route('**/api/endpoints', (r) => json(r, { endpoints: [] }))
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/app')
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+}
+
+for (const prefix of ['', '/pt-BR', '/de']) {
+  for (const owner of [true, false]) {
+    test(`the shared endpoint page fits a 360 px phone at ${prefix || '/'} (${owner ? 'owner' : 'visitor'})`, async ({ page }) => {
+      await signedIn(page, owner)
+      await page.route(`**/api/endpoints/${endpoint.id}`, (r) => json(r, { ...endpoint, owner }))
+      await page.route(`**/api/endpoints/${endpoint.id}/callbacks*`, (r) => json(r, { callbacks: [first] }))
+      await page.route(`**/api/endpoints/${endpoint.id}/callbacks/*`, (r) =>
+        json(r, { ...first, headers: {}, body: '{}', body_encoding: 'utf8', remote_addr: '203.0.113.7' }),
+      )
+      await page.setViewportSize({ width: 360, height: 800 })
+      await page.goto(`${prefix}/e/${endpoint.id}`)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+    })
+  }
+}

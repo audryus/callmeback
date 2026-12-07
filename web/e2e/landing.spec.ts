@@ -62,3 +62,19 @@ test('each language has its page, linking to the others', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('link', { name: 'English' })).toBeHidden()
 })
+
+// The default phone (412 px) hides overflow that narrower phones show: every
+// language's top bar must fit the narrow ones too.
+for (const width of [360, 390]) {
+  for (const prefix of ['/', '/pt-BR/', '/de/']) {
+    test(`the landing page fits a ${width} px phone at ${prefix}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(prefix)
+      await page.evaluate(() => document.fonts.ready)
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+    })
+  }
+}

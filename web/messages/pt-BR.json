@@ -111,7 +111,7 @@
   "last_request": "última {time}",
   "inspect": "Inspecionar",
 
-  "get_your_own_endpoint": "Tenha seu próprio endpoint",
+  "get_your_own_endpoint": "Crie seu endpoint",
   "clear_requests": "Limpar requisições",
   "delete_endpoint": "Apagar endpoint",
   "confirm_clear": "Apagar todas as requisições recebidas por este endpoint?",
