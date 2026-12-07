@@ -49,7 +49,9 @@ jobs:
 
           # :latest moves only to the newest release, so re-releasing an old
           # tag never moves it backwards.
-          latest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' |
+          # ls-remote alone: in a pipe, its failure would leave latest empty.
+          refs=$(git ls-remote --tags --refs origin 'v*')
+          latest=$(echo "$refs" | sed 's#.*refs/tags/##' |
             grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1)
           tags="$IMAGE:$TAG"
           if [ "$latest" = "$TAG" ]; then
