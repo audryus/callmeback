@@ -1,8 +1,8 @@
-version: v0.2.1
+version: v0.2.2
 major: 0
 minor: 2
-patch: 1
+patch: 2
 kind: semver
 lastHash: ""
-pendingCount: 3
-last: 2026-12-06T21:41:20.19675312-03:00
+pendingCount: 4
+last: 2026-12-06T21:41:20.294876113-03:00
