@@ -1,0 +1,52 @@
+# The cloud deploy: callmeback with Supabase sign-in and the Supabase
+# database (not self-hosted: for that, see compose.local.yml). Behind a
+# reverse proxy on the external "nginx" network, which ends TLS and sends
+# CALLMEBACK_PUBLIC_URL's host to callmeback:8080.
+#
+# Copy it to the host as compose.yml, next to a .env with the CALLMEBACK_*
+# variables (start from .env.example; CALLMEBACK_MODE=cloud or unset). Required:
+# CALLMEBACK_PUBLIC_URL, CALLMEBACK_SESSION_KEY, CALLMEBACK_DATABASE_URL,
+# CALLMEBACK_SUPABASE_URL and CALLMEBACK_SUPABASE_PUBLISHABLE_KEY. Leave
+# CALLMEBACK_ALLOW_PRIVATE_TARGETS unset: cloud mode refuses it.
+#
+# CALLMEBACK_DATABASE_URL: Supabase's direct connection (db.<ref>.supabase.co)
+# is IPv6 only, which Docker networks usually lack; use the Session pooler
+# string (Connect > Session pooler, port 5432). Not the Transaction pooler
+# (port 6543): it breaks the prepared statements pgx uses.
+#
+# Deploy by hand:
+#
+#   docker compose pull
+#   docker compose up -d                    # migrates first, then starts the server
+#   docker compose run --rm migrate migrate status
+#
+# Back up the database before a release that adds a migration. Migrations go
+# forward only: to roll back, set CALLMEBACK_TAG to the previous release, which
+# must still work with the new schema.
+name: callmeback
+
+x-app: &app
+  image: ${CALLMEBACK_IMAGE:-audryus/callmeback}:${CALLMEBACK_TAG:-latest}
+  env_file: .env
+
+services:
+  # Applies the pending migrations and exits. Runs on every "up"; with
+  # nothing pending it only checks and exits 0.
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+
+  callmeback:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      CALLMEBACK_HTTP_ADDR: ":8080"
+
+networks:
+  default:
+    external: true
+    name: nginx
