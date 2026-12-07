@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -231,4 +232,91 @@ func TestASelfHostedServerReachesPrivateAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+}
+
+// panicky claims two deliveries once; recording "boom"'s first attempt
+// panics, as a bug in the worker would.
+type panicky struct {
+	stubDeliveries
+	url      string
+	claimed  atomic.Bool
+	panicked atomic.Bool
+}
+
+func (p *panicky) ClaimDeliveries(context.Context, int, int, time.Duration) ([]*callmeback.DeliveryJob, error) {
+	if p.claimed.Swap(true) {
+		return nil, nil
+	}
+	return []*callmeback.DeliveryJob{p.job("boom"), p.job("d2")}, nil
+}
+
+func (p *panicky) job(id string) *callmeback.DeliveryJob {
+	j := newJob(p.url)
+	j.DeliveryID = id
+	return j
+}
+
+func (p *panicky) RecordAttempt(ctx context.Context, a *callmeback.Attempt) error {
+	if a.DeliveryID == "boom" && !p.panicked.Swap(true) {
+		panic("a bug recording " + a.DeliveryID)
+	}
+	return p.stubDeliveries.RecordAttempt(ctx, a)
+}
+
+// syncBuffer is a log the worker's goroutines write to at once.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestAPanickingDeliveryFailsAtOnceWithItsReasonLoggedAndTheWorkerGoesOn(t *testing.T) {
+	srv, _ := answers(t, 200)
+	store := &panicky{url: srv.URL}
+	var logs syncBuffer
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			store.mu.Lock()
+			if len(store.finished) == 2 {
+				cancel()
+			}
+			store.mu.Unlock()
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+
+	NewWorker(srv.Client(), store, slog.New(slog.NewTextHandler(&logs, nil))).Run(ctx) // returns: the process is alive
+
+	if delivered, ok := store.finished["boom"]; !ok || delivered {
+		t.Errorf("the panicked delivery was not failed: %v", store.finished)
+	}
+	if !store.finished["d2"] {
+		t.Errorf("the other delivery was not delivered: %v", store.finished)
+	}
+	var shown string
+	for _, a := range store.attempts {
+		if a.DeliveryID == "boom" {
+			shown = a.Error
+		}
+	}
+	if shown != internalError {
+		t.Errorf("the owner sees %q, want %q", shown, internalError)
+	}
+	if out := logs.String(); !strings.Contains(out, `panic="a bug recording boom"`) || !strings.Contains(out, "delivery_id=boom") ||
+		!strings.Contains(out, "forward_test.go") {
+		t.Errorf("the panic's reason, delivery and stack are not logged:\n%s", out)
+	}
 }

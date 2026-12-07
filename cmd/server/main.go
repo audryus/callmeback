@@ -154,16 +154,22 @@ func cleanExpiredSessions(sessions callmeback.SessionService, logger *slog.Logge
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				n, err := sessions.DeleteExpiredSessions(ctx, time.Now())
-				if err != nil {
-					logger.Error("cannot delete expired sessions", slog.Any("error", err))
-					continue
-				}
-				logger.Info("expired sessions deleted", slog.Int64("count", n))
+				deleteExpiredSessions(ctx, sessions, logger)
 			}
 		}
 	}()
 	return cancel
+}
+
+// deleteExpiredSessions is one round of cleanExpiredSessions.
+func deleteExpiredSessions(ctx context.Context, sessions callmeback.SessionService, logger *slog.Logger) {
+	defer callmeback.Recover(logger, "delete expired sessions")
+	n, err := sessions.DeleteExpiredSessions(ctx, time.Now())
+	if err != nil {
+		logger.Error("cannot delete expired sessions", slog.Any("error", err))
+		return
+	}
+	logger.Info("expired sessions deleted", slog.Int64("count", n))
 }
 
 // messageCleanupInterval is how often old callbacks and deliveries are
@@ -185,24 +191,30 @@ func deleteOldMessages(callbacks callmeback.CallbackService, deliveries callmeba
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				now := time.Now()
-				if n, err := callbacks.DeleteCallbacksBefore(ctx, now.Add(-limits.MessageRetention)); err != nil {
-					logger.Error("cannot delete old callbacks", slog.Any("error", err))
-				} else if n > 0 {
-					logger.Info("old callbacks deleted", slog.Int64("count", n))
-				}
-				if n, err := deliveries.DeleteDeliveriesBefore(ctx, now.Add(-limits.DeliveryRetention)); err != nil {
-					logger.Error("cannot delete old deliveries", slog.Any("error", err))
-				} else if n > 0 {
-					logger.Info("old deliveries deleted", slog.Int64("count", n))
-				}
-				if n, err := deliveries.DeleteSpentForwards(ctx, now.Add(-limits.DeletedForwardRetention)); err != nil {
-					logger.Error("cannot delete spent forwards", slog.Any("error", err))
-				} else if n > 0 {
-					logger.Info("spent forwards deleted", slog.Int64("count", n))
-				}
+				deleteOldMessagesOnce(ctx, callbacks, deliveries, limits, logger)
 			}
 		}
 	}()
 	return cancel
+}
+
+// deleteOldMessagesOnce is one round of deleteOldMessages.
+func deleteOldMessagesOnce(ctx context.Context, callbacks callmeback.CallbackService, deliveries callmeback.DeliveryService, limits callmeback.Limits, logger *slog.Logger) {
+	defer callmeback.Recover(logger, "delete old messages")
+	now := time.Now()
+	if n, err := callbacks.DeleteCallbacksBefore(ctx, now.Add(-limits.MessageRetention)); err != nil {
+		logger.Error("cannot delete old callbacks", slog.Any("error", err))
+	} else if n > 0 {
+		logger.Info("old callbacks deleted", slog.Int64("count", n))
+	}
+	if n, err := deliveries.DeleteDeliveriesBefore(ctx, now.Add(-limits.DeliveryRetention)); err != nil {
+		logger.Error("cannot delete old deliveries", slog.Any("error", err))
+	} else if n > 0 {
+		logger.Info("old deliveries deleted", slog.Int64("count", n))
+	}
+	if n, err := deliveries.DeleteSpentForwards(ctx, now.Add(-limits.DeletedForwardRetention)); err != nil {
+		logger.Error("cannot delete spent forwards", slog.Any("error", err))
+	} else if n > 0 {
+		logger.Info("spent forwards deleted", slog.Int64("count", n))
+	}
 }

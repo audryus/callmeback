@@ -66,3 +66,9 @@
 - **Rejected:** a CLI relay (devs often can't install one), a tunnel (same), `mode: 'no-cors'` (can't send custom headers or read the answer).
 - **Known limits:** the dev's server must answer CORS; Chrome may ask for local-network permission; requests wait while no tab is open (until retention); the app polls the claim endpoint every 2 s while open.
 
+## 2026-12-07: panics never stop the server
+
+- **Decided:** background work recovers per unit (`callmeback.Recover`, deferred in each claim, delivery and cleanup round): logs the panic with its stack, the loop continues. A delivery that panics is failed at once (the same bug would hit it on every claim), with an attempt saying "internal error"; the reason and stack go to the log with delivery_id and callback_id, never to the user. HTTP already had Fiber's `recover` middleware.
+- **Rejected:** restarting the whole goroutine after a panic (one bad delivery would drop every in-flight one), relying on the container restart policy (drops everything in flight).
+- `Within` defers its rollback, so a panic or `t.Fatal` inside a transaction returns the connection to the pool. Making `Within` join an outer transaction was rejected: nothing nests it now, so it would only serve nesting we don't have.
+
