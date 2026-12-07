@@ -190,5 +190,7 @@
   "error_title": "Something went wrong",
   "error_lead": "We could not load this page. Try again in a moment.",
   "error_try_again": "Try again",
-  "error_go_home": "Go to the home page"
+  "error_go_home": "Go to the home page",
+  "confirm_sign_out": "Sign out of callmeback? Localhost callbacks stop being sent from this tab until you sign in again.",
+  "source_code": "Source code on GitHub"
 }

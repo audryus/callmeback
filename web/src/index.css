@@ -392,3 +392,13 @@ html {
     animation: none;
   }
 }
+
+/* The GitHub link in the top bars (RepoLink). Phones have no room for it. */
+.repo-link {
+  padding: 0 10px;
+}
+@media (max-width: 480px) {
+  .repo-link {
+    display: none;
+  }
+}

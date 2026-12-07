@@ -336,3 +336,25 @@ test('a server failure shows an error page that offers to try again', async ({ p
   await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
+
+test('signing out asks first, and cancelling keeps the user signed in', async ({ page }) => {
+  await signedIn(page)
+  await page.route('**/api/endpoints', (r) => json(r, { endpoints: [] }))
+  let signedOut = false
+  await page.route('**/api/auth/signout', (r) => {
+    signedOut = true
+    return r.fulfill({ status: 204 })
+  })
+
+  await page.goto('/app')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Sign out' })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(signedOut).toBe(false)
+
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await dialog.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(signedOut).toBe(true)
+})
