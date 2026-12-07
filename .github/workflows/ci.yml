@@ -43,14 +43,14 @@ jobs:
             exit 1
           fi
 
-      - name: go vet
-        run: go vet ./...
-
       - uses: actions/setup-node@v5
         with:
           node-version: lts/*
           cache: npm
           cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+        working-directory: web
 
       - name: Frontend lint
         run: npm run lint
@@ -59,6 +59,11 @@ jobs:
       - name: Frontend build
         run: npm run build
         working-directory: web
+
+      # After the frontend build: web/embed.go embeds web/dist, which is
+      # gitignored and missing until npm run build creates it.
+      - name: go vet
+        run: go vet ./...
 
       # http, root and forward packages run against stubs; postgres needs a
       # database and runs in the integration job.
@@ -104,12 +109,12 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The goose CLI needs only the database URL; the binary's own migrate
+      # would load the whole config (Supabase, session key) and embed web/dist.
       - name: Migrate
         run: |
-          # go run compiles the binary, which embeds web/dist; an empty dist is
-          # enough because migrations don't serve the frontend.
-          mkdir -p web/dist && touch web/dist/.gitkeep
-          make migrate
+          go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
+          make migrate-up
 
       - name: Test with race detector
         run: go test -race -count=1 ./postgres/...
