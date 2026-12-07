@@ -1,0 +1,82 @@
+# Pushing any branch (except trunk) opens a PR to trunk, or refreshes the
+# description of the PR that is already open. CI runs on the PR itself.
+#
+# Two tokens:
+#   - GITHUB_TOKEN finds and updates an existing PR. That always works, so
+#     pushes to a branch with an open PR are always green.
+#   - secrets.TOKEN (a personal access token) only opens new PRs. A PR opened
+#     with GITHUB_TOKEN would not trigger the pull_request workflows, so CI
+#     would never run on it. Opened with the PAT, the PR is yours and CI starts.
+# The job fails only when no PR exists and none could be opened.
+name: Auto PR
+
+on:
+  push:
+    branches-ignore:
+      - trunk
+      - "dependabot/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: auto-pr-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  auto-pr:
+    name: Open or update PR to trunk
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create or update pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAT: ${{ secrets.TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git fetch -q origin trunk
+          commits=$(git log --reverse --no-merges --pretty=format:'- %s (%h)' origin/trunk..HEAD)
+          if [ -z "$commits" ]; then
+            echo "No commits ahead of trunk, nothing to do."
+            exit 0
+          fi
+
+          version=$(sed -n 's/^version: *//p' .lazyver.yaml | tr -d "\"' ")
+          # trunk may not have a .lazyver.yaml yet (the first release)
+          trunk_version=$({ git show origin/trunk:.lazyver.yaml 2>/dev/null || true; } | sed -n 's/^version: *//p' | tr -d "\"' ")
+          if [ "$version" = "$trunk_version" ]; then
+            release="⚠️ \`.lazyver.yaml\` is still **$version**, the same as trunk. Run \`make version\` and make a conventional commit, or the *Version is new* check fails."
+          else
+            release="Merging releases **$version** (trunk is $trunk_version): tag, Docker image \`callmeback:$version\` (linux/arm64) and GitHub release."
+          fi
+
+          body=$(printf '**Branch:** `%s` → `trunk`\n\n%s\n\n### Commits\n\n%s\n\n<sub>Opened automatically by the Auto PR workflow; the description is refreshed on every push.</sub>\n' \
+            "$BRANCH" "$release" "$commits")
+
+          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base trunk --state open --json url --jq '.[0].url // empty')
+          if [ -n "$pr" ]; then
+            # keep a title you may have edited; only refresh the description
+            gh pr edit "$pr" --repo "$GITHUB_REPOSITORY" --body "$body"
+            echo "Updated $pr" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          renew="Create a token (classic: 'repo' scope; fine-grained: Contents + Pull requests read/write on this repo) and run: gh secret set TOKEN"
+          if [ -z "$PAT" ]; then
+            echo "::error::No PR is open for $BRANCH and secret TOKEN is not set, so none could be opened. $renew"
+            exit 1
+          fi
+          if ! GH_TOKEN="$PAT" gh api user --silent 2>/dev/null; then
+            echo "::error::No PR is open for $BRANCH and secret TOKEN is expired or revoked (GitHub answers 401), so none could be opened. $renew"
+            exit 1
+          fi
+
+          title=$(git log --reverse --no-merges --pretty=format:'%s' origin/trunk..HEAD | head -n 1)
+          url=$(GH_TOKEN="$PAT" gh pr create --repo "$GITHUB_REPOSITORY" --base trunk --head "$BRANCH" --title "$title" --body "$body")
+          echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
