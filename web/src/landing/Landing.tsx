@@ -16,6 +16,7 @@ import {
 import type { ComponentType, SVGProps } from 'react'
 import { GithubIcon, GoogleIcon, Logo, MicrosoftIcon } from '../components/BrandIcons'
 import { LanguageSwitch } from '../components/LanguageSwitch'
+import { RepoLink } from '../components/RepoLink'
 import { localizeHref, m } from '../lib/i18n'
 import { InspectorDemo } from './InspectorDemo'
 import './landing.css'
@@ -74,6 +75,7 @@ export function Landing() {
             <a href="#faq">{m.nav_faq()}</a>
           </nav>
           <div className="nav-cta">
+            <RepoLink />
             <LanguageSwitch />
             <a href={signin} className="btn btn-ghost">
               {m.sign_in()}

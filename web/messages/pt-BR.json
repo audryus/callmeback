@@ -190,5 +190,7 @@
   "error_title": "Algo deu errado",
   "error_lead": "Não conseguimos carregar esta página. Tente de novo daqui a pouco.",
   "error_try_again": "Tentar de novo",
-  "error_go_home": "Ir para a página inicial"
+  "error_go_home": "Ir para a página inicial",
+  "confirm_sign_out": "Sair do callmeback? Os callbacks para localhost deixam de ser enviados por esta aba até você entrar de novo.",
+  "source_code": "Código-fonte no GitHub"
 }

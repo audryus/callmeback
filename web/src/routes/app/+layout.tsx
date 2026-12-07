@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { Link, NavLink, Outlet, redirect, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react-router'
 import { Inbox, Laptop, LogOut, Send } from 'lucide-react'
 import { Logo } from '../../components/BrandIcons'
+import { ConfirmDialog } from '../../components/Dialog'
 import { LanguageSwitch } from '../../components/LanguageSwitch'
+import { RepoLink } from '../../components/RepoLink'
 import { api, ApiError, type User } from '../../lib/api'
 import { useBrowserDelivery } from '../../lib/browserDelivery'
 import { getLocale, m } from '../../lib/i18n'
@@ -27,6 +30,7 @@ export default function AppLayout() {
   const navigate = useNavigate()
   // Localhost callbacks are sent by this tab while it's open.
   const sent = useBrowserDelivery()
+  const [asking, setAsking] = useState(false)
 
   async function signOut() {
     await api('POST', '/api/auth/signout').catch(() => {})
@@ -52,16 +56,26 @@ export default function AppLayout() {
                 : m.browser_sent_other({ count: sent })}
             </span>
           )}
+          <RepoLink />
           <LanguageSwitch />
           {/* A self-hosted server has no sign-in, so nothing to sign out of. */}
           {!user.self_hosted && (
-            <button type="button" className="btn btn-ghost" onClick={signOut}>
+            <button type="button" className="btn btn-ghost" onClick={() => setAsking(true)}>
               <LogOut size={16} aria-hidden="true" />
               {m.sign_out()}
             </button>
           )}
         </div>
       </header>
+      <ConfirmDialog
+        open={asking}
+        title={m.sign_out()}
+        confirmLabel={m.sign_out()}
+        onConfirm={signOut}
+        onClose={() => setAsking(false)}
+      >
+        {m.confirm_sign_out()}
+      </ConfirmDialog>
       <div className="container app-shell">
         <nav className="app-menu" aria-label={m.nav_menu()}>
           <NavLink to="/app" end className="app-menu-item">

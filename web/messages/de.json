@@ -190,5 +190,7 @@
   "error_title": "Etwas ist schiefgelaufen",
   "error_lead": "Wir konnten diese Seite nicht laden. Versuch es gleich noch einmal.",
   "error_try_again": "Noch einmal versuchen",
-  "error_go_home": "Zur Startseite"
+  "error_go_home": "Zur Startseite",
+  "confirm_sign_out": "Von callmeback abmelden? Localhost-Callbacks werden von diesem Tab erst wieder gesendet, wenn du dich erneut anmeldest.",
+  "source_code": "Quellcode auf GitHub"
 }
