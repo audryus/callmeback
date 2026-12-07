@@ -9,7 +9,7 @@ WEB      := web
 MIGRATIONS_DIR := postgres/migration
 # The database is shared with other apps: callmeback keeps its own goose
 # table (postgres.MigrationTable).
-GOOSE    := goose -table callmeback_goose_db_version -dir $(MIGRATIONS_DIR)
+GOOSE    := goose -table public.callmeback_goose_db_version -dir $(MIGRATIONS_DIR)
 
 .DEFAULT_GOAL := help
 .PHONY: help install deps dev dev-api air dev-web build build-web build-go run test test-go test-web test-stack bench escape lint clean check-db migrate migrate-up migrate-down migrate-status migrate-create sqlc

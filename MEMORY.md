@@ -3,7 +3,7 @@
 ## 2026-12-06: sign-in, endpoints, capture, frontend
 
 - **Sessions like waitline-api**: opaque cookie token (hash in DB); Supabase tokens AES-256-GCM sealed with `CALLMEBACK_SESSION_KEY`, refreshed under a row lock. Rejected: handing Supabase JWTs to the browser (the frontend must not know Supabase).
-- **Schema `callmeback` + goose table `callmeback_goose_db_version`**: the database is shared with other apps.
+- **Schema `callmeback` + goose table `public.callmeback_goose_db_version`**: the database is shared with other apps.
 - **Retention**: bodies ≤ 1 MiB, newest 10 callbacks per endpoint (free plan; was 500 until 2026-12-06), trimmed in the insert transaction. Rejected: a cleanup job (extra moving part; endpoints would exceed the cap between runs). The trim is an index walk of at most keep+1 rows, so a smaller cap makes the hot path cheaper.
 - **`endpoints.last_callback_at` column**, set on capture. Rejected: computing it with an aggregate, because sqlc typed it non-null or `interface{}`.
 - **Endpoint IDs UUIDv4** (unguessable), **callback IDs UUIDv7** (ordered, so `?after=` polling needs no timestamp).

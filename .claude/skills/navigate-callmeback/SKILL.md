@@ -54,7 +54,7 @@ Postgres tests need `CALLMEBACK_TEST_DATABASE_URL` (skipped otherwise: a bare `g
 
 ## Database
 
-- Postgres (Supabase), schema `callmeback`; goose table `callmeback_goose_db_version`. The database is shared with other apps: never touch other schemas.
+- Postgres (Supabase), schema `callmeback`; goose table `public.callmeback_goose_db_version` (schema-qualified: unqualified, a role named callmeback would miss it once the callmeback schema exists). The database is shared with other apps: never touch other schemas.
 - Migrations: goose SQL files in `postgres/migration/`, embedded and run by `callmeback migrate` (`postgres/migrate.go`).
 - Queries: sqlc (pgx/v5) from `postgres/query/`; never edit generated `db.go`, `models.go`, `querier.go`, `*.sql.go`. UUIDs map to `string`, timestamps to `time.Time` (nullable → pointer).
 - Tables: `sessions` (tokens encrypted), `endpoints` (`last_callback_at` is kept up to date on capture, not computed), `callbacks` (FK cascade to endpoints, body capped by a CHECK), `forwards` (fixed headers sealed in `headers BYTEA`, `deleted_at` for soft delete, **no FK to endpoints**), `deliveries` (the outbox: its own copy of the request, no FK to callbacks so it outlives them), `delivery_attempts` (FK cascade, response body ≤ 1 KiB).
