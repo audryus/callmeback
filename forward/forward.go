@@ -105,9 +105,9 @@ type Worker struct {
 // The pipeline is retry alone: no hedge (it would send a callback twice at
 // once), and no breaker, limiter or retry budget, which are shared by every
 // destination, so one user's dead URL would stop everyone's deliveries.
-// resili7's TryDeadline is left unset: it is checked after an attempt
-// returns and then stops retrying; each attempt is bounded by its context
-// instead.
+// resili7's TryDeadline is left unset: only its HttpHandler enforces it,
+// and attempt sends with its own handler, bounding each attempt by its
+// context instead.
 func NewWorker(client *http.Client, deliveries callmeback.DeliveryService, logger *slog.Logger) *Worker {
 	return &Worker{deliveries: deliveries, http: client, logger: logger.With("component", "forward_worker")}
 }
@@ -117,20 +117,11 @@ func NewWorker(client *http.Client, deliveries callmeback.DeliveryService, logge
 func retryPolicy(ctx context.Context) *retry.RetryPolicy[*http.Response] {
 	return &retry.RetryPolicy[*http.Response]{
 		MaxAttempts: callmeback.MaxDeliveryAttempts,
-		Backoff:     backoff,
+		Backoff:     retry.ExponentialBackoff,
 		ShouldRetry: func(resp *http.Response, err error) bool {
 			return ctx.Err() == nil && rhttp.ShouldRetryDefault(resp, err)
 		},
 	}
-}
-
-// backoff is resili7's ExponentialBackoff (1 s, 2 s), but 0 after the last
-// attempt: resili7 v1.2.0 sleeps once more after it before giving up.
-func backoff(attempt int) time.Duration {
-	if attempt >= callmeback.MaxDeliveryAttempts-1 {
-		return 0
-	}
-	return retry.ExponentialBackoff(attempt)
 }
 
 // Run sends deliveries until ctx is done, then waits for the ones in

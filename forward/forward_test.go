@@ -115,13 +115,20 @@ func TestDeliveryFailsAfterMaxAttempts(t *testing.T) {
 	srv, _ := answers(t, 500)
 	store := &stubDeliveries{}
 
+	start := time.Now()
 	NewWorker(srv.Client(), store, slog.New(slog.DiscardHandler)).deliver(t.Context(), newJob(srv.URL))
+	elapsed := time.Since(start)
 
 	if delivered, ok := store.finished["d1"]; !ok || delivered {
 		t.Fatalf("finished = %v, want failed", store.finished)
 	}
 	if len(store.attempts) != callmeback.MaxDeliveryAttempts {
 		t.Fatalf("attempts = %d, want %d", len(store.attempts), callmeback.MaxDeliveryAttempts)
+	}
+	// Backoffs of 1 s and 2 s, then done: no further backoff after the last
+	// attempt (4 s more), which would hold the lease and delay shutdown.
+	if elapsed > 5*time.Second {
+		t.Fatalf("delivery took %v, want it finished right after the last attempt", elapsed)
 	}
 }
 
