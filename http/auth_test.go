@@ -237,3 +237,34 @@ func TestCrossOriginWritesToTheAPIAreRefused(t *testing.T) {
 		t.Errorf("same-origin: %d %s", resp.StatusCode, resp.body)
 	}
 }
+
+func newSelfHostedServer() *testServer {
+	ts := newTestServer(stubDB{})
+	ts.LocalUser = &callmeback.LocalUser
+	return ts
+}
+
+func TestSelfHostedServerNeedsNoSignIn(t *testing.T) {
+	ts := newSelfHostedServer()
+	resp := ts.do(t, request("POST", "/api/endpoints", `{"name":"mine"}`, ""))
+	if resp.StatusCode != 201 {
+		t.Fatalf("create without a session: %d %s", resp.StatusCode, resp.body)
+	}
+	me := ts.do(t, request("GET", "/api/auth/me", "", ""))
+	if me.StatusCode != 200 || !strings.Contains(me.body, `"self_hosted":true`) {
+		t.Fatalf("me: %d %s", me.StatusCode, me.body)
+	}
+}
+
+func TestSelfHostedServerHasNoSignInRoutes(t *testing.T) {
+	ts := newSelfHostedServer()
+	for _, req := range []*http.Request{
+		request("POST", "/api/auth/email", `{"email":"ana@example.com"}`, ""),
+		request("GET", "/api/auth/oauth/github", "", ""),
+		request("POST", "/api/auth/signout", "", ""),
+	} {
+		if resp := ts.do(t, req); resp.StatusCode != 404 {
+			t.Errorf("%s %s = %d, want 404", req.Method, req.URL.Path, resp.StatusCode)
+		}
+	}
+}

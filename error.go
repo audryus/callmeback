@@ -21,6 +21,7 @@ const (
 	CodeForwardLimit     = "FORWARD_LIMIT"
 	CodeInvalidURL       = "INVALID_URL"
 	CodeInvalidHeader    = "INVALID_HEADER"
+	CodeDeliveryNotFound = "DELIVERY_NOT_FOUND"
 )
 
 // Error is an application error. Code is machine-readable and Message is safe
@@ -49,9 +50,12 @@ var (
 	ErrEndpointNotFound = &Error{CodeEndpointNotFound, "This endpoint doesn't exist."}
 	ErrCallbackNotFound = &Error{CodeCallbackNotFound, "This callback doesn't exist."}
 	ErrPayloadTooLarge  = &Error{CodePayloadTooLarge, "The body is larger than 1 MiB."}
-	ErrEndpointLimit    = &Error{CodeEndpointLimit, "The free plan has one endpoint. Delete it to create another."}
+	ErrEndpointLimit    = &Error{CodeEndpointLimit, "You have reached the endpoint limit. Delete one to create another."}
 	ErrForwardNotFound  = &Error{CodeForwardNotFound, "This callback doesn't exist."}
-	ErrForwardLimit     = &Error{CodeForwardLimit, "The free plan has one callback. Delete it to create another."}
-	ErrInvalidURL       = &Error{CodeInvalidURL, "The URL must be a public http or https address."}
+	ErrForwardLimit     = &Error{CodeForwardLimit, "You have reached the callback limit. Delete one to create another."}
+	ErrInvalidURL       = &Error{CodeInvalidURL, "The URL must be a public http or https address, or localhost."}
+	// ErrDeliveryNotFound: not a pending request of the user's browser-sent
+	// callbacks (sent, failed, deleted, or someone else's).
+	ErrDeliveryNotFound = &Error{CodeDeliveryNotFound, "This request is not waiting to be sent."}
 	ErrInvalidHeader    = &Error{CodeInvalidHeader, "A header name or value is not allowed."}
 )

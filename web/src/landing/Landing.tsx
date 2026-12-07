@@ -1,8 +1,10 @@
 import {
   ArrowRight,
   Braces,
+  Check,
   Clock,
   Fingerprint,
+  Laptop,
   Link2,
   LogIn,
   Mail,
@@ -44,6 +46,7 @@ const FAQ: { q: () => string; a: () => string }[] = [
   { q: m.faq3_q, a: m.faq3_a },
   { q: m.faq4_q, a: m.faq4_a },
   { q: m.faq5_q, a: m.faq5_a },
+  { q: m.faq6_q, a: m.faq6_a },
 ]
 
 const YEAR = new Date().getFullYear()
@@ -154,6 +157,38 @@ export function Landing() {
                 <span className="t-url">{origin || 'https://callmeback.dev'}/c/7f3c9a2e-4b1d-…</span> \{'\n'}
                 {'    '}-H <span className="syn-str">"Content-Type: application/json"</span> \{'\n'}
                 {'    '}-d <span className="syn-str">'{'{"event":"order.paid","id":1042}'}'</span>
+                {'\n\n'}
+                <span className="t-ok">HTTP/1.1 200 OK</span>
+              </code>
+            </pre>
+          </div>
+        </section>
+
+        <section id="localhost" className="section" aria-labelledby="local-title">
+          <div className="container split">
+            <div>
+              <p className="kicker">
+                <Laptop size={14} aria-hidden="true" /> {m.local_kicker()}
+              </p>
+              <h2 id="local-title">{m.local_title()}</h2>
+              <p className="section-lead">{m.local_lead()}</p>
+              <ul className="local-points">
+                {[m.local_point1, m.local_point2, m.local_point3].map((point, i) => (
+                  <li key={i}>
+                    <Check size={18} aria-hidden="true" />
+                    {point()}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <pre className="terminal" aria-label={m.local_flow_label()}>
+              <code>
+                <span className="t-prompt">POST</span> stripe.com → <span className="t-url">{origin || 'https://callmeback.dev'}/f/2b9d6f4e-…</span>
+                {'\n'}
+                {'  ↓ '}
+                {m.local_flow_browser()}
+                {'\n'}
+                <span className="t-prompt">POST</span> <span className="t-url">http://localhost:3000/webhooks</span>
                 {'\n\n'}
                 <span className="t-ok">HTTP/1.1 200 OK</span>
               </code>

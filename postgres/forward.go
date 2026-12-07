@@ -25,6 +25,14 @@ type ForwardService struct {
 	db     *DB
 	sealer *callmeback.Sealer
 	logger *slog.Logger
+
+	// MaxPerUser is how many live forwards a user may have
+	// (Limits.ForwardsPerUser), MaxForwardsPerUser by default.
+	MaxPerUser int
+
+	// KeepAttempts is how many attempts a delivery keeps, the last
+	// (Limits.DeliveryAttempts), MaxDeliveryAttempts by default.
+	KeepAttempts int
 }
 
 // forwardKeyInfo derives the headers' key from the session key, so each
@@ -46,7 +54,10 @@ func NewForwardService(db *DB, sessionKey []byte, logger *slog.Logger) (*Forward
 	if err != nil {
 		return nil, err
 	}
-	return &ForwardService{db: db, sealer: sealer, logger: logger.With("component", "forward_service")}, nil
+	return &ForwardService{
+		db: db, sealer: sealer, logger: logger.With("component", "forward_service"),
+		MaxPerUser: callmeback.MaxForwardsPerUser, KeepAttempts: callmeback.MaxDeliveryAttempts,
+	}, nil
 }
 
 // sealHeaders encrypts headers bound to the forward's ID, so sealed headers
@@ -73,7 +84,7 @@ func (s *ForwardService) openHeaders(forwardID string, sealed []byte) ([]callmeb
 }
 
 // CreateForward stores f under the user's forward lock, so concurrent
-// creates can't pass MaxForwardsPerUser.
+// creates can't pass MaxPerUser.
 func (s *ForwardService) CreateForward(ctx context.Context, f *callmeback.Forward) error {
 	err := NewTxManager(s.db).Within(ctx, func(ctx context.Context) error {
 		q := New(s.db.Acquire(ctx))
@@ -84,7 +95,7 @@ func (s *ForwardService) CreateForward(ctx context.Context, f *callmeback.Forwar
 		if err != nil {
 			return err
 		}
-		if n >= callmeback.MaxForwardsPerUser {
+		if n >= int64(s.MaxPerUser) {
 			return callmeback.ErrForwardLimit
 		}
 		f.ID = uuid.NewV4().String()
@@ -99,6 +110,7 @@ func (s *ForwardService) CreateForward(ctx context.Context, f *callmeback.Forwar
 			Url:               f.URL,
 			IdempotencyHeader: f.IdempotencyHeader,
 			Headers:           sealed,
+			ViaBrowser:        f.ViaBrowser,
 		})
 		return err
 	})
@@ -177,6 +189,7 @@ func (s *ForwardService) forward(row CallmebackForward) (*callmeback.Forward, er
 		Headers:           headers,
 		CreatedAt:         row.CreatedAt,
 		DeletedAt:         row.DeletedAt,
+		ViaBrowser:        row.ViaBrowser,
 	}, nil
 }
 
@@ -265,6 +278,12 @@ func (s *ForwardService) ClaimDeliveries(ctx context.Context, n, perForward int,
 	if err != nil {
 		return nil, err
 	}
+	return s.jobs(ctx, rows)
+}
+
+// jobs reads what claimed deliveries send. A delivery whose headers don't
+// open fails at once.
+func (s *ForwardService) jobs(ctx context.Context, rows []ClaimDeliveriesRow) ([]*callmeback.DeliveryJob, error) {
 	jobs := make([]*callmeback.DeliveryJob, 0, len(rows))
 	for _, row := range rows {
 		headers, err := s.openHeaders(row.ForwardID, row.ForwardHeaders)
@@ -298,10 +317,67 @@ func (s *ForwardService) ClaimDeliveries(ctx context.Context, n, perForward int,
 	return jobs, nil
 }
 
+// browserRetryBase is the wait before a browser retries a delivery,
+// doubled after each failed attempt: 1 s, 2 s, like the worker's.
+const browserRetryBase = time.Second
+
+// ClaimBrowserDeliveries holds up to n pending deliveries of the user's
+// via_browser forwards for lease and reads what they send.
+func (s *ForwardService) ClaimBrowserDeliveries(ctx context.Context, userID string, n int, lease time.Duration) ([]*callmeback.DeliveryJob, error) {
+	rows, err := New(s.db.Acquire(ctx)).ClaimBrowserDeliveries(ctx, ClaimBrowserDeliveriesParams{
+		LeaseSeconds: int32(lease / time.Second),
+		UserID:       userID,
+		MaxRows:      int32(n),
+	})
+	if err != nil {
+		return nil, err
+	}
+	claimed := make([]ClaimDeliveriesRow, len(rows))
+	for i, row := range rows {
+		claimed[i] = ClaimDeliveriesRow(row)
+	}
+	return s.jobs(ctx, claimed)
+}
+
+// RecordBrowserAttempt stores a browser's attempt, then finishes the
+// delivery or holds it back for a backoff, all under the delivery's row
+// lock, so two reports can't both count as the last attempt.
+func (s *ForwardService) RecordBrowserAttempt(ctx context.Context, userID string, a *callmeback.Attempt) (string, error) {
+	var status string
+	err := NewTxManager(s.db).Within(ctx, func(ctx context.Context) error {
+		q := New(s.db.Acquire(ctx))
+		row, err := q.LockBrowserDelivery(ctx, LockBrowserDeliveryParams{ID: a.DeliveryID, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return callmeback.ErrDeliveryNotFound
+		} else if err != nil {
+			return err
+		}
+		if err := s.insertAttempt(ctx, q, a); err != nil {
+			return err
+		}
+		attempts := int(row.Attempts) + 1
+		status = callmeback.AttemptOutcome(a.StatusCode, attempts, s.KeepAttempts)
+		if status == callmeback.DeliveryPending {
+			wait := browserRetryBase << (attempts - 1)
+			return q.HoldDelivery(ctx, HoldDeliveryParams{ID: a.DeliveryID, Seconds: int32(wait / time.Second)})
+		}
+		return q.FinishDelivery(ctx, FinishDeliveryParams{ID: a.DeliveryID, Status: status})
+	})
+	return status, err
+}
+
 // RecordAttempt stores a and deletes the delivery's attempts beyond the
-// newest MaxDeliveryAttempts, in one transaction. A delivery deleted
+// newest KeepAttempts, in one transaction. A delivery deleted
 // meanwhile (its callback trimmed, its forward deleted) is not an error.
 func (s *ForwardService) RecordAttempt(ctx context.Context, a *callmeback.Attempt) error {
+	return NewTxManager(s.db).Within(ctx, func(ctx context.Context) error {
+		return s.insertAttempt(ctx, New(s.db.Acquire(ctx)), a)
+	})
+}
+
+// insertAttempt stores a and trims the delivery's attempts with q, in the
+// caller's transaction.
+func (s *ForwardService) insertAttempt(ctx context.Context, q *Queries, a *callmeback.Attempt) error {
 	var status *int32
 	if a.StatusCode != 0 {
 		code := int32(a.StatusCode)
@@ -311,24 +387,21 @@ func (s *ForwardService) RecordAttempt(ctx context.Context, a *callmeback.Attemp
 	if body == nil {
 		body = []byte{} // pgx sends nil as NULL
 	}
-	return NewTxManager(s.db).Within(ctx, func(ctx context.Context) error {
-		q := New(s.db.Acquire(ctx))
-		err := q.InsertAttempt(ctx, InsertAttemptParams{
-			ID:           uuid.NewV7().String(),
-			DeliveryID:   a.DeliveryID,
-			StartedAt:    a.StartedAt,
-			DurationMs:   int32(a.Duration / time.Millisecond),
-			StatusCode:   status,
-			Error:        a.Error,
-			ResponseBody: body,
-		})
-		if isForeignKeyViolation(err) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		return q.TrimAttempts(ctx, TrimAttemptsParams{DeliveryID: a.DeliveryID, Keep: callmeback.MaxDeliveryAttempts})
+	err := q.InsertAttempt(ctx, InsertAttemptParams{
+		ID:           uuid.NewV7().String(),
+		DeliveryID:   a.DeliveryID,
+		StartedAt:    a.StartedAt,
+		DurationMs:   int32(a.Duration / time.Millisecond),
+		StatusCode:   status,
+		Error:        a.Error,
+		ResponseBody: body,
 	})
+	if isForeignKeyViolation(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return q.TrimAttempts(ctx, TrimAttemptsParams{DeliveryID: a.DeliveryID, Keep: int32(s.KeepAttempts)})
 }
 
 // FinishDelivery marks the delivery delivered or failed.

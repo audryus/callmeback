@@ -19,8 +19,13 @@ import (
 // web/index.html). No inline scripts or styles, no eval, no framing.
 const contentSecurityPolicy = "default-src 'self'; script-src 'self'; " +
 	"style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; " +
-	"img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; " +
+	"img-src 'self' data:; connect-src 'self' " + loopbackSources + "; form-action 'self'; frame-ancestors 'none'; " +
 	"base-uri 'self'; object-src 'none'"
+
+// loopbackSources let the app send localhost callbacks (browser.go): the
+// owner's own machine, on any port.
+const loopbackSources = "http://localhost:* https://localhost:* http://*.localhost:* https://*.localhost:* " +
+	"http://127.0.0.1:* https://127.0.0.1:* http://[::1]:* https://[::1]:*"
 
 // permissionsPolicy turns off the browser features callmeback never uses
 // (copying an endpoint's URL needs none of them).
@@ -38,10 +43,7 @@ func strictTransportSecurity(c fiber.Ctx) error {
 // Rate limits. They are per server: with one instance, an in-memory count is
 // enough. Supabase limits email codes too; this keeps one client from
 // spending the project's quota.
-const (
-	emailCodesPerMinute        = 5   // per client IP
-	callbacksPerEndpointMinute = 120 // per endpoint, whoever sends
-)
+const emailCodesPerMinute = 5 // per client IP
 
 // useMiddleware registers the middleware every request goes through, in
 // order: recover → request id → request log → security headers → compression.
@@ -61,11 +63,12 @@ func (s *Server) useMiddleware() {
 	s.app.Use(compress.New())
 }
 
-// rateLimit allows max requests a minute per key, then answers 429
-// TOO_MANY_REQUESTS with Retry-After.
-func rateLimit(max int, key func(fiber.Ctx) string) fiber.Handler {
+// rateLimit allows max() requests a minute per key, then answers 429
+// TOO_MANY_REQUESTS with Retry-After. max is read per request, so a limit
+// set after NewServer (Server.Limits) applies.
+func rateLimit(max func() int, key func(fiber.Ctx) string) fiber.Handler {
 	return limiter.New(limiter.Config{
-		Max:               max,
+		MaxFunc:           func(fiber.Ctx) int { return max() },
 		Expiration:        time.Minute,
 		KeyGenerator:      key,
 		LimiterMiddleware: limiter.SlidingWindow{},

@@ -1,18 +1,41 @@
 # callmeback
 
 [![Go version](https://img.shields.io/github/go-mod/go-version/audryus/callmeback)](go.mod)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 **callmeback** gives you URLs that catch and forward callbacks. Sign in, create an endpoint (`/c/{uuid}`) to inspect incoming requests, or a callback (`/f/{uuid}`) to forward them to your own URL with retries and fixed headers.
 
-- 🔑 **Sign in**: one-time code by email, or GitHub, Google or Microsoft, through Supabase Auth. No passwords.
+- 🔑 **Sign in**: one-time code by email, or GitHub, Google or Microsoft, through Supabase Auth. No passwords. A [self-hosted](#self-hosting) server has no sign-in.
 - 🔗 **Endpoint (`/c/{uuid}`)**: a random UUID, so nobody can guess it. The free plan has one.
 - 🔎 **Inspect (`/e/{uuid}`)**: every request sent to the endpoint is stored and shown exactly as it arrived. The link is the key: anyone who has it can send and see requests, with no API key. Only the owner can clear or delete it.
 - 📤 **Callback (`/f/{uuid}`)**: receives requests on its own URL and forwards them to your target URL through an outbox (up to 3 attempts, fixed encrypted headers, 24-hour retention, soft delete). The free plan has one, independent of your endpoint.
+- 💻 **Localhost delivery**: point a callback at `http://localhost:3000/...` and keep callmeback open in a tab: your browser takes each request from the server and sends it to your local app. No tunnel, no CLI. Your local server must answer CORS for callmeback's origin, and Chrome may ask once for local-network access. Fixed header values reach your browser for these callbacks, so use development keys.
 
 > **Status:** working: sign-in, endpoints (`/c/{uuid}`), request inspector (`/e/{uuid}`), and callbacks (`/f/{uuid}` with outbox retries and soft delete) are in place.
 
 Built with Go and [Fiber v3](https://gofiber.io). The frontend is React 19 + TypeScript (Vite). It's built into `web/dist` and embedded in the Go binary, so `bin/callmeback` is one self-contained file. The data lives in Supabase Postgres, and only the backend talks to Supabase.
+
+## Self-hosting
+
+Run callmeback on your own machine or network, free, with no account anywhere. A self-hosted server has **no sign-in**: open it and create endpoints and callbacks right away. Anyone who can reach it can see and change everything, so keep it on a private network or behind a proxy that asks for a login.
+
+You need Docker with Compose. [`build/compose.local.yml`](build/compose.local.yml) starts the server, a Postgres database, and a one-off job that creates the tables:
+
+1. Copy `build/compose.local.yml` and open it. Every setting is in it, with a comment saying what it does.
+2. Set `CALLMEBACK_SESSION_KEY` to the output of `openssl rand -base64 32`.
+3. Change the database password `change-me` in **both** places: `CALLMEBACK_DATABASE_URL` and `POSTGRES_PASSWORD`.
+4. Set `CALLMEBACK_PUBLIC_URL` to the address your browser will use, e.g. `http://callmeback.lan:8080`. The API refuses changes from any other origin.
+5. Start it:
+
+   ```bash
+   docker compose -f build/compose.local.yml up -d
+   ```
+
+6. Open `CALLMEBACK_PUBLIC_URL` and click **Get started**.
+
+Limits (endpoints and callbacks per user, how many requests are kept and for how long, delivery attempts, rate limit) are environment variables. Leave one out to keep the cloud's free-plan default; see [Configuration](#configuration). To update, pull the new image and run `up -d` again: the migration job runs before the server starts.
+
+Callbacks may send to private addresses (localhost, 10.x, 192.168.x, Tailscale…), so you can point one at the app you're developing: the compose file sets `CALLMEBACK_ALLOW_PRIVATE_TARGETS=true`. Inside the container `localhost` is the container itself; reach a server on your machine as `http://host.docker.internal:<port>`. Set it to `false` to allow public addresses only, as the cloud does.
 
 ## Running
 
@@ -41,15 +64,30 @@ The server reads `CALLMEBACK_*` environment variables. Locally they come from `.
 
 | Variable                              | Meaning                                                    |
 |---------------------------------------|------------------------------------------------------------|
+| `CALLMEBACK_MODE`                     | `cloud` (default): sign-in with Supabase. `selfhosted`: no sign-in, no Supabase, no landing page or crawler files |
+| `CALLMEBACK_ALLOW_PRIVATE_TARGETS`    | `true` lets callbacks send to private addresses (localhost, 192.168.x…). Self-hosted only; default `false` |
 | `CALLMEBACK_HTTP_ADDR`                | listen address (default `:8080`)                           |
 | `CALLMEBACK_LOG_LEVEL`                | `DEBUG`, `INFO` (default), `WARN`, `ERROR`                 |
-| `CALLMEBACK_DATABASE_URL`             | Supabase Postgres connection string. **Required**          |
-| `CALLMEBACK_SUPABASE_URL`             | `https://<project-ref>.supabase.co`. **Required**          |
-| `CALLMEBACK_SUPABASE_PUBLISHABLE_KEY` | project publishable key. **Required**                      |
+| `CALLMEBACK_DATABASE_URL`             | Postgres connection string. **Required**                   |
+| `CALLMEBACK_SUPABASE_URL`             | `https://<project-ref>.supabase.co`. **Required** in cloud mode |
+| `CALLMEBACK_SUPABASE_PUBLISHABLE_KEY` | project publishable key. **Required** in cloud mode        |
 | `CALLMEBACK_SUPABASE_SECRET_KEY`      | admin API key, bypasses all access rules. Optional         |
 | `CALLMEBACK_PUBLIC_URL`               | the site's URL, e.g. `https://callmeback.example`. **Required** |
 | `CALLMEBACK_SESSION_KEY`              | 32 bytes, base64 (`openssl rand -base64 32`): encrypts stored Supabase tokens and callback headers. **Required** |
 | `CALLMEBACK_TEST_DATABASE_URL`        | database for the Postgres tests; they're skipped without it |
+
+Limits. Unset, each keeps the cloud's free-plan value shown. Counts are whole numbers of at least 1; durations are Go's (`90m`, `2h`, `168h`).
+
+| Variable                                | Default | Meaning                                                  |
+|-----------------------------------------|---------|----------------------------------------------------------|
+| `CALLMEBACK_ENDPOINTS_PER_USER`         | `1`     | endpoints one user may have                              |
+| `CALLMEBACK_REQUESTS_PER_ENDPOINT`      | `10`    | requests an endpoint keeps, the newest                   |
+| `CALLMEBACK_REQUEST_RETENTION`          | `2h`    | how long an endpoint keeps a request                     |
+| `CALLMEBACK_CALLBACKS_PER_USER`         | `1`     | live callbacks one user may have                         |
+| `CALLMEBACK_DELIVERY_ATTEMPTS`          | `3`     | sends of a request before it fails, 1 to 5               |
+| `CALLMEBACK_DELIVERY_RETENTION`         | `24h`   | how long a callback's requests and attempts are kept     |
+| `CALLMEBACK_DELETED_CALLBACK_RETENTION` | `24h`   | how long a deleted callback is kept while its queue drains |
+| `CALLMEBACK_REQUESTS_PER_MINUTE`        | `120`   | requests one endpoint or callback URL accepts a minute   |
 
 The server refuses to start if a required variable is missing or the database doesn't answer.
 
@@ -88,4 +126,4 @@ Routes under `/api` are the JSON API (auth, endpoints, callbacks, forwards). The
 
 ## License
 
-[MIT](LICENSE)
+[AGPL-3.0-only](LICENSE)

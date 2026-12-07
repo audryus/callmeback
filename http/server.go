@@ -26,6 +26,18 @@ type Server struct {
 	// and sign-in redirects are built from it.
 	PublicURL string
 
+	// Limits are the plan's numbers (Config.Limits), DefaultLimits until
+	// main sets them.
+	Limits callmeback.Limits
+
+	// AllowPrivateTargets lets callbacks send to private addresses
+	// (Config.AllowPrivateTargets).
+	AllowPrivateTargets bool
+
+	// LocalUser, when set, is the user of every request: a self-hosted
+	// server has no sign-in, and its /api/auth routes but /me answer 404.
+	LocalUser *callmeback.User
+
 	frontend fs.FS
 	// site is built on first use, once PublicURL is set.
 	site func() (*site, error)
@@ -47,6 +59,7 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 		addr:     addr,
 		log:      logger.With("component", "http_server"),
 		frontend: frontend,
+		Limits:   callmeback.DefaultLimits(),
 	}
 	s.site = sync.OnceValues(s.buildSite)
 	s.app = fiber.New(fiber.Config{
@@ -64,7 +77,7 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 
 	// The capture routes take requests from anywhere, with any method:
 	// endpoints store what arrives, callbacks send it on to the user.
-	captureLimit := rateLimit(callbacksPerEndpointMinute, captureID)
+	captureLimit := rateLimit(func() int { return s.Limits.CapturesPerMinute }, captureID)
 	s.app.All(capturePrefix+":id", captureLimit, s.handleCapture)
 	s.app.All(capturePrefix+":id/*", captureLimit, s.handleCapture)
 	s.app.All(forwardPrefix+":id", captureLimit, s.handleForwardCapture)
@@ -73,12 +86,13 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 	api := s.app.Group("/api", s.crossOriginProtection)
 	api.Get("/health", s.handleHealth)
 
-	api.Post("/auth/email", rateLimit(emailCodesPerMinute, clientIP), s.handleSendEmailCode)
-	api.Post("/auth/email/verify", s.handleVerifyEmailCode)
-	api.Get("/auth/oauth/:provider", s.handleOAuthSignIn)
-	api.Get("/auth/callback", s.handleOAuthCallback)
-	api.Post("/auth/signout", s.handleSignOut)
 	api.Get("/auth/me", s.requireUser, s.handleMe)
+	signIn := api.Group("/auth", s.requireSignIn)
+	signIn.Post("/email", rateLimit(func() int { return emailCodesPerMinute }, clientIP), s.handleSendEmailCode)
+	signIn.Post("/email/verify", s.handleVerifyEmailCode)
+	signIn.Get("/oauth/:provider", s.handleOAuthSignIn)
+	signIn.Get("/callback", s.handleOAuthCallback)
+	signIn.Post("/signout", s.handleSignOut)
 
 	api.Get("/endpoints", s.requireUser, s.handleListEndpoints)
 	api.Post("/endpoints", s.requireUser, s.handleCreateEndpoint)
@@ -94,6 +108,9 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 	api.Post("/forwards", s.requireUser, s.handleCreateForward)
 	api.Get("/forwards/:id", s.requireUser, s.handleGetForward)
 	api.Delete("/forwards/:id", s.requireUser, s.handleDeleteForward)
+	// localhost callbacks: the owner's open app sends them (browser.go).
+	api.Post("/deliveries/claim", s.requireUser, s.handleClaimBrowserDeliveries)
+	api.Post("/deliveries/:id/attempts", s.requireUser, s.handleBrowserAttempt)
 
 	// Unknown API routes are real 404s, not the SPA.
 	api.Use(func(c fiber.Ctx) error { return fiber.ErrNotFound })

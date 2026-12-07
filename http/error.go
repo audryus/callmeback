@@ -27,6 +27,7 @@ var statusByCode = map[string]int{
 	callmeback.CodeEndpointLimit:    fiber.StatusConflict,
 	callmeback.CodeForwardNotFound:  fiber.StatusNotFound,
 	callmeback.CodeForwardLimit:     fiber.StatusConflict,
+	callmeback.CodeDeliveryNotFound: fiber.StatusNotFound,
 	callmeback.CodeInvalidURL:       fiber.StatusBadRequest,
 	callmeback.CodeInvalidHeader:    fiber.StatusBadRequest,
 }

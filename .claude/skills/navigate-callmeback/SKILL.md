@@ -20,7 +20,8 @@ callmeback gives a signed-in user URLs that catch callbacks/webhooks. An **endpo
 | A route or handler | `http/`, registered in `NewServer` (`http/server.go`) | see [Routes](#routes) |
 | Middleware, rate limits, CSP | `http/middleware.go`, `http/cookie.go` | see [Middleware](#middleware) |
 | An error | `error.go` | map its code to a status in `http/error.go` |
-| Configuration | `config.go` | add the `CALLMEBACK_` key to `.env.example` and the README table |
+| Configuration | `config.go` | add the `CALLMEBACK_` key to `.env.example`, the README table and `build/compose.local.yml` |
+| A plan limit or retention | `Limits` in `config.go` (defaults = the root constants) | services read it from fields (`MaxPerUser`, `Keep`, `KeepAttempts`, `Worker.MaxAttempts`, `Server.Limits`) set in main, never the constants |
 | Wiring | `cmd/server/main.go` (`migrate` subcommand in `cmd/server/migrate.go`) | |
 | A page | `web/src/routes/**/+page.tsx` | see [Frontend](#frontend) |
 | Go tests | `http/*_test.go` (stubs in `stub_test.go`), `postgres/*_test.go` | `make test` |
@@ -91,13 +92,21 @@ Postgres tests need `CALLMEBACK_TEST_DATABASE_URL` (skipped otherwise: a bare `g
 - Retention: `deleteOldMessages` in main, every minute: callbacks older than 2 h (`MessageRetention`), deliveries older than 24 h (`DeliveryRetention`), soft-deleted forwards with an empty outbox or deleted 24 h ago (`DeletedForwardRetention`).
 - Deleting an endpoint deletes only what it captured (its callbacks); the callback (forward) and its queued deliveries are independent and survive. Deleting a callback soft-deletes it: its `/f/` URL answers 404 (`CreateDelivery` finds no live forward), its queued deliveries still drain, and the cleanup removes it when the outbox is empty or after 24 h.
 
+## Modes
+
+`CALLMEBACK_MODE=cloud` (default): Supabase sign-in, sessions below. `selfhosted`: no sign-in and no Supabase client; main sets `Server.LocalUser = &callmeback.LocalUser` (fixed UUID), `authenticate` returns it for every request, `requireSignIn` makes `/api/auth/*` (but `/me`) answer 404, and `/me` says `self_hosted: true` so the app hides Sign out. The landing pages (`/`, `/pt-BR/`, `/de/`) redirect to the app and `robots.txt`/`sitemap.xml`/`llms.txt` answer 404. `CALLMEBACK_ALLOW_PRIVATE_TARGETS=true` (self-hosted only; refused in cloud) drops the SSRF guard in `ValidateForward` and `forward.NewHTTPClient`. `/me` also returns `limits`; pages under `/app` read them with `useUser()` (`lib/user.ts`, the layout's outlet context) for their texts. Self-hosters run `build/compose.local.yml`. Limits are `Config.Limits` in both modes; the constants are only the defaults. `CALLMEBACK_DELIVERY_ATTEMPTS` is capped at `MaxDeliveryAttemptsLimit` (5) so a delivery fits the worker's 2-minute lease.
+
+## Browser delivery (localhost callbacks)
+
+A callback whose URL is loopback (`localhost`, `*.localhost`, 127.x, ::1: `callmeback.BrowserTarget`) is sent by its owner's open app, not the worker, unless `AllowPrivateTargets` (then the server sends it). `ValidateForward` sets `Forward.ViaBrowser`, stored in `forwards.via_browser` (migration 00005). `ClaimDeliveries` skips those forwards; `ClaimBrowserDeliveries` hands the owner's tab up to 5 (30 s lease) through `POST /api/deliveries/claim` (`http/browser.go`), built with `forward.NewRequest` exactly as the worker would, fixed header values included (the browser sends them). The tab reports each attempt to `POST /api/deliveries/:id/attempts`; `RecordBrowserAttempt` locks the delivery, stores the attempt and applies `AttemptOutcome` (2xx delivered; 3xx/4xx but 408/425 failed; last attempt failed; else pending, held `1s << (n-1)` by `HoldDelivery`). Only loopback, because an https page can't fetch `http://192.168.x` (mixed content). The runner is `web/src/lib/browserDelivery.ts` (`useBrowserDelivery` in the `/app` layout, claims every 2 s); the dev's server must answer CORS, and Chrome may ask for local-network access. CSP `connect-src` allows loopback (`loopbackSources` in `middleware.go`). Texts: `LocalhostPromo`/`BrowserDeliveryPanel` (`components/BrowserDelivery.tsx`), landing `#localhost` section, FAQ 6.
+
 ## Sessions
 
 Cookie `cmb_session` (HttpOnly, Secure, SameSite=Strict, path `/api`) holds a random token; the DB keeps its hash. Supabase access/refresh tokens are AES-256-GCM sealed with `CALLMEBACK_SESSION_KEY`, refreshed under a row lock when within a minute of expiry. `requireUser` puts the user in `c.Locals`; read it with `userFrom(c)`. OAuth uses PKCE; verifier and `return_to` live in `cmb_oauth`. `returnPath` refuses anything but a local path.
 
 ## Middleware
 
-recover → requestid → slog request log → helmet (CSP, X-Frame-Options DENY, Referrer-Policy strict-origin-when-cross-origin, Permissions-Policy; its defaults add nosniff, X-XSS-Protection 0, COOP/CORP same-origin) → HSTS on every response (TLS ends at the proxy, so helmet's HTTPS-only HSTS would never fire) → compress. The headers mirror waitline's (api `securityHeaderValues`, client `static/_headers`); `TestEveryResponseCarriesTheSecurityHeaders` checks each one and that no `Access-Control-Allow-Origin` is sent. Limiter: 5/min per IP on `POST /api/auth/email`, 120/min per ID on `/c/` and `/f/`. CSRF is the Origin check above (no csrf middleware); no CORS (same origin). Behind a proxy, configure Fiber's proxy header or every client shares one IP.
+recover → requestid → slog request log → helmet (CSP, X-Frame-Options DENY, Referrer-Policy strict-origin-when-cross-origin, Permissions-Policy; its defaults add nosniff, X-XSS-Protection 0, COOP/CORP same-origin) → HSTS on every response (TLS ends at the proxy, so helmet's HTTPS-only HSTS would never fire) → compress. The headers mirror waitline's (api `securityHeaderValues`, client `static/_headers`); `TestEveryResponseCarriesTheSecurityHeaders` checks each one and that no `Access-Control-Allow-Origin` is sent. Limiter: 5/min per IP on `POST /api/auth/email`, 120/min per ID on `/c/` and `/f/`. CSRF is the Origin check above (no csrf middleware); no CORS (same origin). CSP `connect-src` adds loopback origins for browser delivery. Behind a proxy, configure Fiber's proxy header or every client shares one IP.
 
 ## Frontend
 
@@ -135,6 +144,8 @@ Fiber (fasthttp) reuses a request's memory for the next one. Anything kept after
 `make test` runs Go with `-race`. Concurrency tests: `TestConcurrentCallbacksAreStoredIntact` (http), `TestConcurrentCallbacksKeepTheLimit` , `TestFreeUserGetsOneEndpointEvenWhenCreatingAtOnce` and `TestFreeUserGetsOneForwardEvenWhenCreatingAtOnce` (postgres). A race test against Postgres must call `warmPool` and release goroutines together from a closed channel: otherwise connections open one by one and nothing races (the endpoint-limit test passed without its lock until it did).
 
 ## Product rules
+
+The numbers below are the cloud free plan's defaults; every one of them is configurable (see Modes).
 
 - Free plan (the only one): **one endpoint per user** (`MaxEndpointsPerUser`), enforced in `postgres.CreateEndpoint` under a per-user advisory lock, so concurrent creates can't pass it.
 - **An endpoint is public:** anyone with its ID may send to `/c/{id}` and read what arrived at `/e/{id}`. No API key, no auth. The capture URL and the inspector share the ID, so whoever has one can use both.

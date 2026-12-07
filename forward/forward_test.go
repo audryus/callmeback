@@ -193,7 +193,7 @@ func TestClientRefusesPrivateAddresses(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Store(true) }))
 	defer srv.Close()
 
-	_, err := NewHTTPClient().Get(srv.URL) // 127.0.0.1
+	_, err := NewHTTPClient(false).Get(srv.URL) // 127.0.0.1
 	if !errors.Is(err, ErrPrivateAddress) || reached.Load() {
 		t.Fatalf("err = %v, reached = %v; want ErrPrivateAddress before connecting", err, reached.Load())
 	}
@@ -221,4 +221,14 @@ func TestShutdownLeavesTheDeliveryPending(t *testing.T) {
 	if len(store.finished) != 0 || len(store.attempts) != 0 {
 		t.Fatalf("finished = %v, attempts = %d; an interrupted delivery must stay pending", store.finished, len(store.attempts))
 	}
+}
+
+func TestASelfHostedServerReachesPrivateAddresses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer srv.Close()
+	resp, err := NewHTTPClient(true).Get(srv.URL) // 127.0.0.1
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
 }

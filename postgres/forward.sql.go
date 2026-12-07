@@ -10,6 +10,87 @@ import (
 	"time"
 )
 
+const claimBrowserDeliveries = `-- name: ClaimBrowserDeliveries :many
+WITH claimed AS (
+    UPDATE callmeback.deliveries d
+    SET lease_until = now() + make_interval(secs => $1::int)
+    WHERE d.id IN (
+        SELECT p.id
+        FROM callmeback.deliveries p
+        JOIN callmeback.forwards f ON f.id = p.forward_id
+        WHERE f.user_id = $2::uuid AND f.via_browser
+          AND p.status = 'pending' AND p.lease_until <= now()
+        ORDER BY p.created_at, p.callback_id
+        LIMIT $3::int
+        FOR UPDATE OF p SKIP LOCKED
+    )
+    RETURNING d.id, d.forward_id, d.callback_id, d.method, d.path, d.query, d.headers, d.body, d.received_at, d.created_at
+)
+SELECT claimed.id, claimed.forward_id, f.url, f.idempotency_header, f.headers AS forward_headers,
+       claimed.callback_id, claimed.method, claimed.path, claimed.query, claimed.headers, claimed.body, claimed.received_at
+FROM claimed
+JOIN callmeback.forwards f ON f.id = claimed.forward_id
+ORDER BY claimed.created_at, claimed.callback_id
+`
+
+type ClaimBrowserDeliveriesParams struct {
+	LeaseSeconds int32
+	UserID       string
+	MaxRows      int32
+}
+
+type ClaimBrowserDeliveriesRow struct {
+	ID                string
+	ForwardID         string
+	Url               string
+	IdempotencyHeader string
+	ForwardHeaders    []byte
+	CallbackID        string
+	Method            string
+	Path              string
+	Query             string
+	Headers           []byte
+	Body              []byte
+	ReceivedAt        time.Time
+}
+
+// ClaimBrowserDeliveries holds up to @max_rows pending deliveries of the
+// user's via_browser forwards whose lease has ended, oldest first, for the
+// browser to send. SKIP LOCKED: two tabs claiming at once take different
+// rows. Reads what they send, like ClaimDeliveries.
+func (q *Queries) ClaimBrowserDeliveries(ctx context.Context, arg ClaimBrowserDeliveriesParams) ([]ClaimBrowserDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, claimBrowserDeliveries, arg.LeaseSeconds, arg.UserID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimBrowserDeliveriesRow
+	for rows.Next() {
+		var i ClaimBrowserDeliveriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ForwardID,
+			&i.Url,
+			&i.IdempotencyHeader,
+			&i.ForwardHeaders,
+			&i.CallbackID,
+			&i.Method,
+			&i.Path,
+			&i.Query,
+			&i.Headers,
+			&i.Body,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimDeliveries = `-- name: ClaimDeliveries :many
 WITH claimed AS (
     UPDATE callmeback.deliveries d
@@ -20,6 +101,7 @@ WITH claimed AS (
             SELECT p.id, p.forward_id, p.created_at, p.callback_id, $2::int AS slots,
                    row_number() OVER (PARTITION BY p.forward_id ORDER BY p.created_at, p.callback_id) AS n
             FROM callmeback.deliveries p
+            JOIN callmeback.forwards pf ON pf.id = p.forward_id AND NOT pf.via_browser
             WHERE p.status = 'pending' AND p.lease_until <= now()
         ) AS ready
         LEFT JOIN (
@@ -66,7 +148,9 @@ type ClaimDeliveriesRow struct {
 // ended, oldest first, but never more than @per_forward in flight for one
 // forward: a URL that hangs can't take every worker. Reads what they send.
 // A soft-deleted forward's queued deliveries are still sent: nothing new is
-// queued for it (InsertCallback skips it), but what it already has drains.
+// queued for it (CreateDelivery skips it), but what it already has drains.
+// A via_browser forward's deliveries are left to its owner's browser
+// (ClaimBrowserDeliveries).
 func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams) ([]ClaimDeliveriesRow, error) {
 	rows, err := q.db.Query(ctx, claimDeliveries, arg.LeaseSeconds, arg.PerForward, arg.MaxRows)
 	if err != nil {
@@ -153,8 +237,8 @@ func (q *Queries) CreateDelivery(ctx context.Context, arg CreateDeliveryParams) 
 }
 
 const createForward = `-- name: CreateForward :one
-INSERT INTO callmeback.forwards (id, user_id, name, url, idempotency_header, headers)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO callmeback.forwards (id, user_id, name, url, idempotency_header, headers, via_browser)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING created_at
 `
 
@@ -165,6 +249,7 @@ type CreateForwardParams struct {
 	Url               string
 	IdempotencyHeader string
 	Headers           []byte
+	ViaBrowser        bool
 }
 
 // CreateForward inserts a forward and returns its creation time.
@@ -176,6 +261,7 @@ func (q *Queries) CreateForward(ctx context.Context, arg CreateForwardParams) (t
 		arg.Url,
 		arg.IdempotencyHeader,
 		arg.Headers,
+		arg.ViaBrowser,
 	)
 	var created_at time.Time
 	err := row.Scan(&created_at)
@@ -257,7 +343,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getForward = `-- name: GetForward :one
-SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at, via_browser
 FROM callmeback.forwards
 WHERE id = $1 AND user_id = $2
 `
@@ -280,8 +366,27 @@ func (q *Queries) GetForward(ctx context.Context, arg GetForwardParams) (Callmeb
 		&i.Headers,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.ViaBrowser,
 	)
 	return i, err
+}
+
+const holdDelivery = `-- name: HoldDelivery :exec
+UPDATE callmeback.deliveries
+SET lease_until = now() + make_interval(secs => $1::int)
+WHERE id = $2
+`
+
+type HoldDeliveryParams struct {
+	Seconds int32
+	ID      string
+}
+
+// HoldDelivery keeps a pending delivery from being claimed for @seconds:
+// the backoff before the browser tries it again.
+func (q *Queries) HoldDelivery(ctx context.Context, arg HoldDeliveryParams) error {
+	_, err := q.db.Exec(ctx, holdDelivery, arg.Seconds, arg.ID)
+	return err
 }
 
 const insertAttempt = `-- name: InsertAttempt :exec
@@ -410,7 +515,7 @@ func (q *Queries) ListDeliveries(ctx context.Context, forwardID string) ([]ListD
 }
 
 const listForwardsByUser = `-- name: ListForwardsByUser :many
-SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at, via_browser
 FROM callmeback.forwards
 WHERE user_id = $1
 ORDER BY created_at DESC, id
@@ -436,6 +541,7 @@ func (q *Queries) ListForwardsByUser(ctx context.Context, userID string) ([]Call
 			&i.Headers,
 			&i.CreatedAt,
 			&i.DeletedAt,
+			&i.ViaBrowser,
 		); err != nil {
 			return nil, err
 		}
@@ -445,6 +551,33 @@ func (q *Queries) ListForwardsByUser(ctx context.Context, userID string) ([]Call
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockBrowserDelivery = `-- name: LockBrowserDelivery :one
+SELECT d.id, (SELECT count(*) FROM callmeback.delivery_attempts a WHERE a.delivery_id = d.id) AS attempts
+FROM callmeback.deliveries d
+JOIN callmeback.forwards f ON f.id = d.forward_id
+WHERE d.id = $1::uuid AND f.user_id = $2::uuid AND f.via_browser AND d.status = 'pending'
+FOR UPDATE OF d
+`
+
+type LockBrowserDeliveryParams struct {
+	ID     string
+	UserID string
+}
+
+type LockBrowserDeliveryRow struct {
+	ID       string
+	Attempts int64
+}
+
+// LockBrowserDelivery locks a pending delivery of the user's via_browser
+// forward until the transaction ends and counts its attempts so far.
+func (q *Queries) LockBrowserDelivery(ctx context.Context, arg LockBrowserDeliveryParams) (LockBrowserDeliveryRow, error) {
+	row := q.db.QueryRow(ctx, lockBrowserDelivery, arg.ID, arg.UserID)
+	var i LockBrowserDeliveryRow
+	err := row.Scan(&i.ID, &i.Attempts)
+	return i, err
 }
 
 const lockClaims = `-- name: LockClaims :exec

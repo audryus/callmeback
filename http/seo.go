@@ -74,8 +74,8 @@ func (s *Server) buildSite() (*site, error) {
 	st.sitemap = s.sitemap()
 	var llms bytes.Buffer
 	if err := llmsTemplate.Execute(&llms, map[string]any{
-		"URL": s.PublicURL, "MaxBody": callmeback.MaxCallbackBody >> 20, "PerMinute": callbacksPerEndpointMinute,
-		"Keep": callmeback.MaxCallbacksPerEndpoint, "KeepHours": int(callmeback.MessageRetention.Hours()), "Locales": locales, "Home": s.home,
+		"URL": s.PublicURL, "MaxBody": callmeback.MaxCallbackBody >> 20, "PerMinute": s.Limits.CapturesPerMinute,
+		"Keep": s.Limits.CallbacksPerEndpoint, "KeepHours": int(s.Limits.MessageRetention.Hours()), "Locales": locales, "Home": s.home,
 	}); err != nil {
 		return nil, err
 	}
@@ -212,6 +212,10 @@ func (s *Server) handleSPA(c fiber.Ctx) error {
 		return err
 	}
 	l, landing := pageLocale(c.Path())
+	if landing && s.LocalUser != nil {
+		// A self-hosted server has no landing page: it opens the app.
+		return c.Redirect().Status(fiber.StatusFound).To(l.prefix + "/app")
+	}
 	page := st.other[l.code]
 	if landing {
 		page = st.landing[l.code]
@@ -224,9 +228,13 @@ func (s *Server) handleSPA(c fiber.Ctx) error {
 	return c.Status(fiber.StatusOK).Send(page)
 }
 
-// crawlerFile serves one of the files built for crawlers.
+// crawlerFile serves one of the files built for crawlers. A self-hosted
+// server has none: it is not meant to be found.
 func (s *Server) crawlerFile(contentType string, pick func(*site) []byte) fiber.Handler {
 	return func(c fiber.Ctx) error {
+		if s.LocalUser != nil {
+			return fiber.ErrNotFound
+		}
 		st, err := s.site()
 		if err != nil {
 			return err

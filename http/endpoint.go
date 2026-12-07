@@ -20,12 +20,14 @@ type endpointResponse struct {
 	CallbackCount  int64      `json:"callback_count"`
 	LastCallbackAt *time.Time `json:"last_callback_at"`
 	Owner          bool       `json:"owner"` // the signed-in user may clear and delete it
+	Keep           int        `json:"keep"`  // how many requests it keeps, the newest
 }
 
 func (s *Server) endpointResponse(c fiber.Ctx, e *callmeback.Endpoint) *endpointResponse {
 	user := userFrom(c)
 	return &endpointResponse{
 		Owner:          user != nil && user.ID == e.UserID,
+		Keep:           s.Limits.CallbacksPerEndpoint,
 		ID:             e.ID,
 		Name:           e.Name,
 		URL:            s.PublicURL + capturePrefix + e.ID,

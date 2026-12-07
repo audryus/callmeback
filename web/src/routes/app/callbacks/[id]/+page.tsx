@@ -4,8 +4,10 @@ import { ArrowLeft, CircleCheck, CircleX, LoaderCircle, Trash2 } from 'lucide-re
 import { Alert } from '../../../../components/Alert'
 import { ConfirmDialog } from '../../../../components/Dialog'
 import { CopyButton } from '../../../../components/CopyButton'
+import { BrowserDeliveryPanel } from '../../../../components/BrowserDelivery'
 import { api, forwardUrl, type Attempt, type Delivery, type Forward } from '../../../../lib/api'
-import { ago } from '../../../../lib/format'
+import { ago, duration } from '../../../../lib/format'
+import { useUser } from '../../../../lib/user'
 import { getLocale, m } from '../../../../lib/i18n'
 
 // pollEvery is how often the page reloads its deliveries: new requests and
@@ -30,6 +32,7 @@ const ms = (n: number) =>
 
 export default function CallbackDetail() {
   const { forward, deliveries } = useLoaderData<typeof load>()
+  const retention = duration(useUser().limits.deleted_callback_retention)
   const revalidator = useRevalidator()
   const navigate = useNavigate()
   const [asking, setAsking] = useState(false)
@@ -58,7 +61,10 @@ export default function CallbackDetail() {
       </Link>
       <div className="page-head inspector-head">
         <div>
-          <h1>{forward.name || m.untitled_callback()}</h1>
+          <h1>
+            {forward.name || m.untitled_callback()}
+            {forward.via_browser && <span className="badge">{m.via_browser_badge()}</span>}
+          </h1>
           <code className="endpoint-url">{forwardUrl(forward.id)}</code>
         </div>
         {!deleted && (
@@ -68,7 +74,7 @@ export default function CallbackDetail() {
           </button>
         )}
       </div>
-      {deleted && <Alert tone="warning">{m.callback_deleted_notice()}</Alert>}
+      {deleted && <Alert tone="warning">{m.callback_deleted_notice({ retention })}</Alert>}
       <ConfirmDialog
         open={asking}
         title={m.delete_callback()}
@@ -77,8 +83,10 @@ export default function CallbackDetail() {
         onConfirm={deleteForward}
         onClose={() => setAsking(false)}
       >
-        {m.confirm_delete_callback()}
+        {m.confirm_delete_callback({ retention })}
       </ConfirmDialog>
+
+      {forward.via_browser && <BrowserDeliveryPanel url={forward.url} />}
 
       <dl className="card settings">
         <div>

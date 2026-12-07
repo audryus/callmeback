@@ -10,11 +10,18 @@ import (
 )
 
 type Querier interface {
+	// ClaimBrowserDeliveries holds up to @max_rows pending deliveries of the
+	// user's via_browser forwards whose lease has ended, oldest first, for the
+	// browser to send. SKIP LOCKED: two tabs claiming at once take different
+	// rows. Reads what they send, like ClaimDeliveries.
+	ClaimBrowserDeliveries(ctx context.Context, arg ClaimBrowserDeliveriesParams) ([]ClaimBrowserDeliveriesRow, error)
 	// ClaimDeliveries holds up to @max_rows pending deliveries whose lease has
 	// ended, oldest first, but never more than @per_forward in flight for one
 	// forward: a URL that hangs can't take every worker. Reads what they send.
 	// A soft-deleted forward's queued deliveries are still sent: nothing new is
-	// queued for it (InsertCallback skips it), but what it already has drains.
+	// queued for it (CreateDelivery skips it), but what it already has drains.
+	// A via_browser forward's deliveries are left to its owner's browser
+	// (ClaimBrowserDeliveries).
 	ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams) ([]ClaimDeliveriesRow, error)
 	// CountEndpointsByUser counts the user's endpoints.
 	CountEndpointsByUser(ctx context.Context, userID string) (int64, error)
@@ -67,6 +74,9 @@ type Querier interface {
 	// GetSessionByTokenHash finds an unexpired session by its token's SHA-256
 	// hash.
 	GetSessionByTokenHash(ctx context.Context, arg GetSessionByTokenHashParams) (GetSessionByTokenHashRow, error)
+	// HoldDelivery keeps a pending delivery from being claimed for @seconds:
+	// the backoff before the browser tries it again.
+	HoldDelivery(ctx context.Context, arg HoldDeliveryParams) error
 	// InsertAttempt stores one try at a delivery.
 	InsertAttempt(ctx context.Context, arg InsertAttemptParams) error
 	// InsertCallback stores a request an endpoint received. Endpoints only
@@ -86,6 +96,9 @@ type Querier interface {
 	// ListForwardsByUser reads a user's forwards, newest first, soft-deleted
 	// ones included until the cleanup removes them.
 	ListForwardsByUser(ctx context.Context, userID string) ([]CallmebackForward, error)
+	// LockBrowserDelivery locks a pending delivery of the user's via_browser
+	// forward until the transaction ends and counts its attempts so far.
+	LockBrowserDelivery(ctx context.Context, arg LockBrowserDeliveryParams) (LockBrowserDeliveryRow, error)
 	// LockClaims holds, until the transaction ends, the right to claim, so
 	// two workers can't both fill a forward's in-flight slots.
 	LockClaims(ctx context.Context) error

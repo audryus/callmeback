@@ -18,6 +18,13 @@ export function ago(iso: string, now = Date.now()): string {
   return new Date(iso).toLocaleDateString(getLocale())
 }
 
+/** "2 hours", "90 minutes", "7 days" in the page's language: the largest unit that fits exactly. */
+export function duration(seconds: number): string {
+  const [unit, size] = seconds % 86400 === 0 ? ['day', 86400] : seconds % 3600 === 0 ? ['hour', 3600] : ['minute', 60]
+  const n = Math.max(1, Math.round(seconds / size))
+  return new Intl.NumberFormat(getLocale(), { style: 'unit', unit, unitDisplay: 'long' }).format(n)
+}
+
 /** "512 B", "1.4 KB", "1.0 MB". */
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`

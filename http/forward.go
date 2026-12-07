@@ -19,6 +19,7 @@ type forwardResponse struct {
 	HeaderNames       []string   `json:"header_names"`
 	CreatedAt         time.Time  `json:"created_at"`
 	DeletedAt         *time.Time `json:"deleted_at"`
+	ViaBrowser        bool       `json:"via_browser"` // sent by the owner's open app
 }
 
 func newForwardResponse(f *callmeback.Forward) *forwardResponse {
@@ -34,6 +35,7 @@ func newForwardResponse(f *callmeback.Forward) *forwardResponse {
 		HeaderNames:       names,
 		CreatedAt:         f.CreatedAt,
 		DeletedAt:         f.DeletedAt,
+		ViaBrowser:        f.ViaBrowser,
 	}
 }
 
@@ -100,7 +102,7 @@ func (s *Server) handleCreateForward(c fiber.Ctx) error {
 	for i, h := range body.Headers {
 		f.Headers[i] = callmeback.Header{Name: h.Name, Value: h.Value}
 	}
-	if err := callmeback.ValidateForward(f); err != nil {
+	if err := callmeback.ValidateForward(f, s.AllowPrivateTargets); err != nil {
 		return err
 	}
 	if err := s.ForwardService.CreateForward(c.Context(), f); err != nil {

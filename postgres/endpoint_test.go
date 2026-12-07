@@ -124,3 +124,19 @@ func TestDeletingAnEndpointDeletesItsCallbacks(t *testing.T) {
 		t.Errorf("%d callbacks left", n)
 	}
 }
+
+func TestServerSetsHowManyEndpointsAUserMayHave(t *testing.T) {
+	db := openTestDB(t)
+	s := NewEndpointService(db, discard())
+	s.MaxPerUser = 2
+	ana := newUser(t, db)
+
+	for i := range 2 {
+		if err := s.CreateEndpoint(t.Context(), &callmeback.Endpoint{UserID: ana}); err != nil {
+			t.Fatalf("endpoint %d: %v", i+1, err)
+		}
+	}
+	if err := s.CreateEndpoint(t.Context(), &callmeback.Endpoint{UserID: ana}); !errors.Is(err, callmeback.ErrEndpointLimit) {
+		t.Fatalf("third endpoint: err = %v, want ErrEndpointLimit", err)
+	}
+}

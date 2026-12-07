@@ -4,7 +4,8 @@ import { Plus } from 'lucide-react'
 import { Alert } from '../../components/Alert'
 import { CopyButton } from '../../components/CopyButton'
 import { api, captureUrl, errorMessage, type Endpoint } from '../../lib/api'
-import { ago } from '../../lib/format'
+import { ago, duration } from '../../lib/format'
+import { useUser } from '../../lib/user'
 import { getLocale, m } from '../../lib/i18n'
 
 export async function load() {
@@ -20,6 +21,7 @@ function requests(count: number): string {
 
 export default function Endpoints() {
   const endpoints = useLoaderData<Endpoint[]>()
+  const { limits } = useUser()
   const revalidator = useRevalidator()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -45,6 +47,13 @@ export default function Endpoints() {
       <div className="page-head">
         <h1>{m.your_endpoint()}</h1>
         <p className="muted">{m.app_intro()}</p>
+        <p className="muted">
+          {m.app_limits({
+            endpoints: limits.endpoints_per_user,
+            requests: limits.requests_per_endpoint,
+            retention: duration(limits.request_retention),
+          })}
+        </p>
       </div>
 
       {endpoints.length === 0 && (

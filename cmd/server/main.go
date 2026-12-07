@@ -60,34 +60,49 @@ func main() {
 		logger.Error("cannot create session service", slog.Any("error", err))
 		os.Exit(1)
 	}
-	auth := supabase.NewClient(cfg.SupabaseURL, cfg.SupabasePublishableKey, logger)
-
 	server := http.NewServer(cfg.HTTPAddr, web.Dist(), logger)
 	server.PublicURL = cfg.PublicURL
+	server.Limits = cfg.Limits
+	server.AllowPrivateTargets = cfg.AllowPrivateTargets
 	server.Database = db
 	server.TxManager = postgres.NewTxManager(db)
-	server.SignInService = auth
-	server.SignOutService = auth
 	server.SessionService = sessions
-	server.EndpointService = postgres.NewEndpointService(db, logger)
-	server.CallbackService = postgres.NewCallbackService(db)
+	if cfg.SelfHosted {
+		logger.Warn("self-hosted mode: no sign-in, anyone who reaches this server controls it")
+		server.LocalUser = &callmeback.LocalUser
+	} else {
+		auth := supabase.NewClient(cfg.SupabaseURL, cfg.SupabasePublishableKey, logger)
+		server.SignInService = auth
+		server.SignOutService = auth
+	}
+
+	endpoints := postgres.NewEndpointService(db, logger)
+	endpoints.MaxPerUser = cfg.Limits.EndpointsPerUser
+	server.EndpointService = endpoints
+	callbacks := postgres.NewCallbackService(db)
+	callbacks.Keep = cfg.Limits.CallbacksPerEndpoint
+	server.CallbackService = callbacks
 
 	forwards, err := postgres.NewForwardService(db, cfg.SessionKey, logger)
 	if err != nil {
 		logger.Error("cannot create forward service", slog.Any("error", err))
 		os.Exit(1)
 	}
+	forwards.MaxPerUser = cfg.Limits.ForwardsPerUser
+	forwards.KeepAttempts = cfg.Limits.DeliveryAttempts
 	server.ForwardService = forwards
 
 	stopCleanup := cleanExpiredSessions(sessions, logger)
-	stopMessageCleanup := deleteOldMessages(server.CallbackService, forwards, logger)
+	stopMessageCleanup := deleteOldMessages(callbacks, forwards, cfg.Limits, logger)
 
 	// The forward worker sends captured callbacks on to the users' URLs.
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		forward.NewWorker(forward.NewHTTPClient(), forwards, logger).Run(workerCtx)
+		worker := forward.NewWorker(forward.NewHTTPClient(cfg.AllowPrivateTargets), forwards, logger)
+		worker.MaxAttempts = cfg.Limits.DeliveryAttempts
+		worker.Run(workerCtx)
 	}()
 
 	serverErr := make(chan error, 1)
@@ -156,10 +171,11 @@ func cleanExpiredSessions(sessions callmeback.SessionService, logger *slog.Logge
 const messageCleanupInterval = time.Minute
 
 // deleteOldMessages deletes, every messageCleanupInterval, the callbacks
-// older than MessageRetention, the deliveries older than DeliveryRetention
-// and the soft-deleted forwards that are spent or old, until the returned
-// func is called.
-func deleteOldMessages(callbacks callmeback.CallbackService, deliveries callmeback.DeliveryService, logger *slog.Logger) (stop func()) {
+// older than limits.MessageRetention, the deliveries older than
+// limits.DeliveryRetention and the soft-deleted forwards that are spent or
+// older than limits.DeletedForwardRetention, until the returned func is
+// called.
+func deleteOldMessages(callbacks callmeback.CallbackService, deliveries callmeback.DeliveryService, limits callmeback.Limits, logger *slog.Logger) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		ticker := time.NewTicker(messageCleanupInterval)
@@ -170,17 +186,17 @@ func deleteOldMessages(callbacks callmeback.CallbackService, deliveries callmeba
 				return
 			case <-ticker.C:
 				now := time.Now()
-				if n, err := callbacks.DeleteCallbacksBefore(ctx, now.Add(-callmeback.MessageRetention)); err != nil {
+				if n, err := callbacks.DeleteCallbacksBefore(ctx, now.Add(-limits.MessageRetention)); err != nil {
 					logger.Error("cannot delete old callbacks", slog.Any("error", err))
 				} else if n > 0 {
 					logger.Info("old callbacks deleted", slog.Int64("count", n))
 				}
-				if n, err := deliveries.DeleteDeliveriesBefore(ctx, now.Add(-callmeback.DeliveryRetention)); err != nil {
+				if n, err := deliveries.DeleteDeliveriesBefore(ctx, now.Add(-limits.DeliveryRetention)); err != nil {
 					logger.Error("cannot delete old deliveries", slog.Any("error", err))
 				} else if n > 0 {
 					logger.Info("old deliveries deleted", slog.Int64("count", n))
 				}
-				if n, err := deliveries.DeleteSpentForwards(ctx, now.Add(-callmeback.DeletedForwardRetention)); err != nil {
+				if n, err := deliveries.DeleteSpentForwards(ctx, now.Add(-limits.DeletedForwardRetention)); err != nil {
 					logger.Error("cannot delete spent forwards", slog.Any("error", err))
 				} else if n > 0 {
 					logger.Info("spent forwards deleted", slog.Int64("count", n))

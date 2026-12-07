@@ -39,13 +39,13 @@ export default function Inspector() {
         callbacks: [],
       }))
       if (fresh.length === 0) return
-      // The server keeps only the newest MaxCallbacksPerEndpoint (callback.go):
-      // older rows are gone, so showing them would only lead to "request gone".
-      setCallbacks((cur) => [...fresh, ...cur].slice(0, 10))
+      // The server keeps only the newest endpoint.keep: older rows are gone,
+      // so showing them would only lead to "request gone".
+      setCallbacks((cur) => [...fresh, ...cur].slice(0, endpoint.keep))
       setSelected((cur) => cur ?? fresh[0].id)
     }, pollEvery)
     return () => clearInterval(timer)
-  }, [base, newest])
+  }, [base, newest, endpoint.keep])
 
   // Which confirmation is open, if any.
   const [asking, setAsking] = useState<'clear' | 'delete' | null>(null)
