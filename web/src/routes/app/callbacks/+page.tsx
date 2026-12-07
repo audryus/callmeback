@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLoaderData, useNavigate } from 'react-router'
-import { ArrowRight, KeyRound, Plus, X } from 'lucide-react'
+import { KeyRound, Plus, X } from 'lucide-react'
 import { Alert } from '../../../components/Alert'
-import { api, errorMessage, type Endpoint, type Forward } from '../../../lib/api'
+import { CopyButton } from '../../../components/CopyButton'
+import { api, errorMessage, forwardUrl, type Forward } from '../../../lib/api'
 import { m } from '../../../lib/i18n'
 
 // The Go side's limits (forward.go).
@@ -10,18 +11,16 @@ const maxHeaders = 10
 const defaultIdempotencyHeader = 'Idempotency-Key'
 
 export async function load() {
-  const [{ forwards }, { endpoints }] = await Promise.all([
-    api<{ forwards: Forward[] }>('GET', '/api/forwards'),
-    api<{ endpoints: Endpoint[] }>('GET', '/api/endpoints'),
-  ])
-  return { forwards, endpoints }
+  const { forwards } = await api<{ forwards: Forward[] }>('GET', '/api/forwards')
+  return { forwards }
 }
 
 type HeaderRow = { key: number; name: string; value: string }
 
 export default function Callbacks() {
-  const { forwards, endpoints } = useLoaderData<typeof load>()
-  const endpointName = (id: string) => endpoints.find((e) => e.id === id)?.name || m.untitled_endpoint()
+  const { forwards } = useLoaderData<typeof load>()
+  // A deleted callback no longer counts against the free plan's limit.
+  const hasLiveForward = forwards.some((f) => !f.deleted_at)
 
   return (
     <>
@@ -30,17 +29,7 @@ export default function Callbacks() {
         <p className="muted">{m.callbacks_intro()}</p>
       </div>
 
-      {endpoints.length === 0 ? (
-        <div className="card notice">
-          <p>{m.callback_needs_endpoint()}</p>
-          <Link to="/app" className="btn btn-primary btn-sm">
-            {m.go_to_endpoints()}
-            <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        </div>
-      ) : (
-        forwards.length === 0 && <CreateForward endpoints={endpoints} />
-      )}
+      {!hasLiveForward && <CreateForward />}
 
       {forwards.length > 0 && (
         <ul className="endpoints" aria-label={m.callbacks()}>
@@ -49,11 +38,13 @@ export default function Callbacks() {
               <div className="endpoint-main">
                 <Link to={`/app/callbacks/${f.id}`} className="endpoint-name">
                   {f.name || m.untitled_callback()}
+                  {f.deleted_at && <span className="badge">{m.deleted()}</span>}
                 </Link>
-                <code className="endpoint-url">{f.url}</code>
-                <p className="muted small">{m.from_endpoint({ name: endpointName(f.endpoint_id) })}</p>
+                <code className="endpoint-url">{forwardUrl(f.id)}</code>
+                <p className="muted small">→ {f.url}</p>
               </div>
               <div className="endpoint-actions">
+                <CopyButton text={forwardUrl(f.id)} label={m.copy_url()} />
                 <Link to={`/app/callbacks/${f.id}`} className="btn btn-primary btn-sm">
                   {m.deliveries()}
                 </Link>
@@ -67,9 +58,8 @@ export default function Callbacks() {
 }
 
 /** The form for the user's one callback (free plan). */
-function CreateForward({ endpoints }: { endpoints: Endpoint[] }) {
+function CreateForward() {
   const navigate = useNavigate()
-  const [endpointId, setEndpointId] = useState(endpoints[0].id)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [idempotency, setIdempotency] = useState('')
@@ -92,7 +82,6 @@ function CreateForward({ endpoints }: { endpoints: Endpoint[] }) {
     setError('')
     try {
       const f = await api<Forward>('POST', '/api/forwards', {
-        endpoint_id: endpointId,
         name: name.trim(),
         url: url.trim(),
         idempotency_header: idempotency.trim(),
@@ -111,27 +100,15 @@ function CreateForward({ endpoints }: { endpoints: Endpoint[] }) {
   return (
     <form className="card forward-form" onSubmit={create}>
       <h2>{m.create_callback()}</h2>
-      <div className="form-row">
-        <label className="field">
-          <span>{m.source_endpoint()}</span>
-          <select value={endpointId} onChange={(e) => setEndpointId(e.target.value)}>
-            {endpoints.map((ep) => (
-              <option key={ep.id} value={ep.id}>
-                {ep.name || m.untitled_endpoint()}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>{m.name_optional()}</span>
-          <input
-            maxLength={60}
-            placeholder={m.callback_name_placeholder()}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-      </div>
+      <label className="field">
+        <span>{m.name_optional()}</span>
+        <input
+          maxLength={60}
+          placeholder={m.callback_name_placeholder()}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
       <label className="field">
         <span>{m.target_url()}</span>
         <input

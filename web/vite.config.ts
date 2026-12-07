@@ -17,6 +17,6 @@ export default defineConfig({
   server: {
     // In dev, Vite serves the UI and forwards API calls and captures to the
     // Go server.
-    proxy: { '/api': 'http://localhost:8080', '/c/': 'http://localhost:8080' },
+    proxy: { '/api': 'http://localhost:8080', '/c/': 'http://localhost:8080', '/f/': 'http://localhost:8080' },
   },
 })

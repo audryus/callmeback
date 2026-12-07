@@ -26,11 +26,10 @@ func newForwardService(t testing.TB, db *DB, key string) *ForwardService {
 	return s
 }
 
-func createTestForward(t testing.TB, s *ForwardService, e *callmeback.Endpoint) *callmeback.Forward {
+func createTestForward(t testing.TB, s *ForwardService, userID string) *callmeback.Forward {
 	t.Helper()
 	f := &callmeback.Forward{
-		UserID:            e.UserID,
-		EndpointID:        e.ID,
+		UserID:            userID,
 		Name:              "prod",
 		URL:               testForwardURL,
 		IdempotencyHeader: callmeback.DefaultIdempotencyHeader,
@@ -40,6 +39,31 @@ func createTestForward(t testing.TB, s *ForwardService, e *callmeback.Endpoint) 
 		t.Fatal(err)
 	}
 	return f
+}
+
+// receiveTestCallback sends one request to the callback's URL.
+func receiveTestCallback(t testing.TB, s *ForwardService, forwardID string) *callmeback.Callback {
+	t.Helper()
+	c := &callmeback.Callback{
+		Method:      "POST",
+		Path:        "/orders",
+		Query:       "a=1&b=2",
+		Headers:     map[string][]string{"Content-Type": {"application/json"}},
+		Body:        []byte(`{"ok":true}`),
+		ContentType: "application/json",
+		ReceivedAt:  time.Now(),
+	}
+	if err := s.ReceiveCallback(t.Context(), forwardID, c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// liveCallback is the URL-owner check: a callback received at /f/{id} must
+// exist and not be deleted.
+func receiveAfterDelete(t *testing.T, s *ForwardService, forwardID string) error {
+	t.Helper()
+	return s.ReceiveCallback(t.Context(), forwardID, &callmeback.Callback{Method: "POST", ReceivedAt: time.Now()})
 }
 
 // rolledBack runs fn in a transaction that is always rolled back, so a
@@ -59,7 +83,7 @@ func rolledBack(t *testing.T, db *DB, fn func(ctx context.Context, q *Queries)) 
 func TestForwardHeadersAreEncryptedAtRestAndReadBackIntact(t *testing.T) {
 	db := openTestDB(t)
 	s := newForwardService(t, db, testKey)
-	f := createTestForward(t, s, testEndpoint(t, db))
+	f := createTestForward(t, s, newUser(t, db))
 
 	var stored []byte
 	if err := db.pool.QueryRow(t.Context(), "SELECT headers FROM callmeback.forwards WHERE id = $1", f.ID).Scan(&stored); err != nil {
@@ -83,7 +107,7 @@ func TestForwardHeadersAreEncryptedAtRestAndReadBackIntact(t *testing.T) {
 func TestFreeUserGetsOneForwardEvenWhenCreatingAtOnce(t *testing.T) {
 	db := openTestDB(t)
 	s := newForwardService(t, db, testKey)
-	e := testEndpoint(t, db)
+	user := newUser(t, db)
 
 	const tries = 4
 	warmPool(t, db, tries)
@@ -93,7 +117,7 @@ func TestFreeUserGetsOneForwardEvenWhenCreatingAtOnce(t *testing.T) {
 	for range tries {
 		wg.Go(func() {
 			<-start
-			errs <- s.CreateForward(t.Context(), &callmeback.Forward{UserID: e.UserID, EndpointID: e.ID, URL: testForwardURL, IdempotencyHeader: "Idempotency-Key"})
+			errs <- s.CreateForward(t.Context(), &callmeback.Forward{UserID: user, URL: testForwardURL, IdempotencyHeader: "Idempotency-Key"})
 		})
 	}
 	close(start)
@@ -113,29 +137,12 @@ func TestFreeUserGetsOneForwardEvenWhenCreatingAtOnce(t *testing.T) {
 	}
 }
 
-func TestForwardOnlyFromTheUsersOwnEndpoint(t *testing.T) {
-	db := openTestDB(t)
-	s := newForwardService(t, db, testKey)
-	someoneElses := testEndpoint(t, db)
-
-	err := s.CreateForward(t.Context(), &callmeback.Forward{UserID: newUser(t, db), EndpointID: someoneElses.ID, URL: testForwardURL})
-	if !errors.Is(err, callmeback.ErrEndpointNotFound) {
-		t.Fatalf("err = %v, want ErrEndpointNotFound", err)
-	}
-}
-
-func TestCaptureQueuesADeliveryThatOutlivesTheCallback(t *testing.T) {
+func TestCallbackReceivesOnItsOwnURLAndKeepsWhatItQueued(t *testing.T) {
 	db := openTestDB(t)
 	forwards := newForwardService(t, db, testKey)
-	callbacks := NewCallbackService(db)
-	e := testEndpoint(t, db)
-	f := createTestForward(t, forwards, e)
+	f := createTestForward(t, forwards, newUser(t, db))
 
-	cb := createTestCallback(t, callbacks, e.ID, time.Now())
-	if err := callbacks.DeleteCallbacks(t.Context(), e.ID); err != nil {
-		t.Fatal(err)
-	}
-
+	cb := receiveTestCallback(t, forwards, f.ID)
 	deliveries, err := forwards.FindDeliveries(t.Context(), f.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -147,24 +154,35 @@ func TestCaptureQueuesADeliveryThatOutlivesTheCallback(t *testing.T) {
 	if d.CallbackID != cb.ID || d.Method != "POST" || d.Path != "/orders" || d.Status != callmeback.DeliveryPending {
 		t.Errorf("delivery = %+v", d)
 	}
+
+	// Deleting stops the URL; what it queued drains.
+	if err := forwards.DeleteForward(t.Context(), f.ID, f.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if err := receiveAfterDelete(t, forwards, f.ID); !errors.Is(err, callmeback.ErrForwardNotFound) {
+		t.Errorf("receiving after delete: %v, want ErrForwardNotFound", err)
+	}
+	if deliveries, _ := forwards.FindDeliveries(t.Context(), f.ID); len(deliveries) != 1 {
+		t.Errorf("deliveries = %d after delete, want the queued one", len(deliveries))
+	}
 }
 
 func TestClaimHoldsAtMostTwoInFlightPerForwardAndCarriesTheRequest(t *testing.T) {
 	db := openTestDB(t)
 	forwards := newForwardService(t, db, testKey)
-	e := testEndpoint(t, db)
+	user := newUser(t, db)
 
 	rolledBack(t, db, func(ctx context.Context, q *Queries) {
 		forwardID := uuid.NewV4().String()
 		sealed, _ := forwards.sealHeaders(forwardID, []callmeback.Header{{Name: "X-Api-Key", Value: "k"}})
-		if _, err := q.CreateForward(ctx, CreateForwardParams{ID: forwardID, UserID: e.UserID, EndpointID: e.ID, Url: testForwardURL, IdempotencyHeader: "X-Request-Id", Headers: sealed}); err != nil {
+		if _, err := q.CreateForward(ctx, CreateForwardParams{ID: forwardID, UserID: user, Url: testForwardURL, IdempotencyHeader: "X-Request-Id", Headers: sealed}); err != nil {
 			t.Fatal(err)
 		}
 		var callbackIDs []string
 		for range 5 {
 			id := uuid.NewV7().String()
 			callbackIDs = append(callbackIDs, id)
-			if err := q.InsertCallback(ctx, InsertCallbackParams{ID: id, EndpointID: e.ID, Method: "PUT", Path: "/x", Query: "q=1", Headers: []byte(`{"X-Sig":["s"]}`), Body: []byte("body"), ReceivedAt: time.Now()}); err != nil {
+			if _, err := q.CreateDelivery(ctx, CreateDeliveryParams{ID: id, ForwardID: forwardID, Method: "PUT", Path: "/x", Query: "q=1", Headers: []byte(`{"X-Sig":["s"]}`), Body: []byte("body"), ReceivedAt: time.Now()}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -205,10 +223,8 @@ func TestClaimHoldsAtMostTwoInFlightPerForwardAndCarriesTheRequest(t *testing.T)
 func TestDeliveryKeepsItsLastThreeAttempts(t *testing.T) {
 	db := openTestDB(t)
 	forwards := newForwardService(t, db, testKey)
-	callbacks := NewCallbackService(db)
-	e := testEndpoint(t, db)
-	f := createTestForward(t, forwards, e)
-	createTestCallback(t, callbacks, e.ID, time.Now())
+	f := createTestForward(t, forwards, newUser(t, db))
+	receiveTestCallback(t, forwards, f.ID)
 	deliveries, _ := forwards.FindDeliveries(t.Context(), f.ID)
 	id := deliveries[0].ID
 
@@ -232,17 +248,115 @@ func TestDeliveryKeepsItsLastThreeAttempts(t *testing.T) {
 	}
 }
 
+func TestDeletingAnEndpointKeepsTheCallback(t *testing.T) {
+	db := openTestDB(t)
+	forwards := newForwardService(t, db, testKey)
+	endpoints := NewEndpointService(db, discard())
+	e := testEndpoint(t, db)
+	f := createTestForward(t, forwards, e.UserID)
+	receiveTestCallback(t, forwards, f.ID)
+
+	if err := endpoints.DeleteEndpoint(t.Context(), e.ID, e.UserID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := forwards.FindForward(t.Context(), f.ID, f.UserID)
+	if err != nil {
+		t.Fatalf("the callback went with the endpoint: %v", err)
+	}
+	if got.DeletedAt != nil {
+		t.Error("the endpoint's delete soft-deleted the callback")
+	}
+	deliveries, err := forwards.FindDeliveries(t.Context(), f.ID)
+	if err != nil || len(deliveries) != 1 {
+		t.Errorf("deliveries = %d, %v; want the queued one to survive the endpoint", len(deliveries), err)
+	}
+}
+
+func TestDeletingACallbackIsSoftAndFreesTheLimit(t *testing.T) {
+	db := openTestDB(t)
+	s := newForwardService(t, db, testKey)
+	user := newUser(t, db)
+	f := createTestForward(t, s, user)
+	receiveTestCallback(t, s, f.ID)
+
+	if err := s.DeleteForward(t.Context(), f.ID, f.UserID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FindForward(t.Context(), f.ID, f.UserID)
+	if err != nil || got.DeletedAt == nil {
+		t.Fatalf("after delete: %+v, %v; want it kept with deleted_at set", got, err)
+	}
+	if err := s.DeleteForward(t.Context(), f.ID, f.UserID); !errors.Is(err, callmeback.ErrForwardNotFound) {
+		t.Errorf("deleting twice: %v, want ErrForwardNotFound", err)
+	}
+	// The free plan's limit counts only live callbacks.
+	second := &callmeback.Forward{UserID: user, URL: testForwardURL, IdempotencyHeader: "Idempotency-Key"}
+	if err := s.CreateForward(t.Context(), second); err != nil {
+		t.Fatalf("creating while the deleted one drains: %v", err)
+	}
+	// The deleted callback's URL queues nothing new.
+	if err := receiveAfterDelete(t, s, f.ID); !errors.Is(err, callmeback.ErrForwardNotFound) {
+		t.Errorf("receiving on a deleted callback: %v, want ErrForwardNotFound", err)
+	}
+	deliveries, err := s.FindDeliveries(t.Context(), f.ID)
+	if err != nil || len(deliveries) != 1 {
+		t.Errorf("deleted callback's deliveries = %d, %v; want only the one queued before the delete", len(deliveries), err)
+	}
+}
+
+func TestSpentCallbackIsDeletedOnceSentOrAfter24Hours(t *testing.T) {
+	db := openTestDB(t)
+	s := newForwardService(t, db, testKey)
+	user := newUser(t, db)
+
+	f := createTestForward(t, s, user)
+	receiveTestCallback(t, s, f.ID)
+	if err := s.DeleteForward(t.Context(), f.ID, f.UserID); err != nil {
+		t.Fatal(err)
+	}
+	// before is the age cutoff: 24 h ago reaches nothing just deleted.
+	if n, err := s.DeleteSpentForwards(t.Context(), time.Now().Add(-callmeback.DeletedForwardRetention)); err != nil || n != 0 {
+		t.Fatalf("purged %d, %v; want 0 while a delivery is pending", n, err)
+	}
+	deliveries, err := s.FindDeliveries(t.Context(), f.ID)
+	if err != nil || len(deliveries) != 1 {
+		t.Fatalf("deliveries = %d, %v", len(deliveries), err)
+	}
+	if err := s.FinishDelivery(t.Context(), deliveries[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.DeleteSpentForwards(t.Context(), time.Now().Add(-callmeback.DeletedForwardRetention)); err != nil || n != 1 {
+		t.Fatalf("purged %d, %v; want 1 once everything was sent", n, err)
+	}
+	if _, err := s.FindForward(t.Context(), f.ID, f.UserID); !errors.Is(err, callmeback.ErrForwardNotFound) {
+		t.Errorf("the spent callback is still there: %v", err)
+	}
+
+	// Whatever is still pending after 24 h goes too.
+	g := createTestForward(t, s, user)
+	receiveTestCallback(t, s, g.ID)
+	if err := s.DeleteForward(t.Context(), g.ID, g.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.DeleteSpentForwards(t.Context(), time.Now().Add(25*time.Hour)); err != nil || n != 1 {
+		t.Fatalf("purged %d, %v; want 1 after 24 h even with a pending delivery", n, err)
+	}
+}
+
 func TestOldCallbacksAndDeliveriesAreDeletedByAge(t *testing.T) {
 	db := openTestDB(t)
 	forwards := newForwardService(t, db, testKey)
 	callbacks := NewCallbackService(db)
 	e := testEndpoint(t, db)
-	f := createTestForward(t, forwards, e)
 	old := createTestCallback(t, callbacks, e.ID, time.Now().Add(-3*time.Hour))
 	fresh := createTestCallback(t, callbacks, e.ID, time.Now())
-	if _, err := db.pool.Exec(t.Context(), "UPDATE callmeback.deliveries SET created_at = now() - interval '25 hours' WHERE callback_id = $1", old.ID); err != nil {
+
+	f := createTestForward(t, forwards, newUser(t, db))
+	receiveTestCallback(t, forwards, f.ID) // becomes the old delivery
+	if _, err := db.pool.Exec(t.Context(), "UPDATE callmeback.deliveries SET created_at = now() - interval '25 hours' WHERE forward_id = $1", f.ID); err != nil {
 		t.Fatal(err)
 	}
+	newDelivery := receiveTestCallback(t, forwards, f.ID)
 
 	now := time.Now()
 	if _, err := callbacks.DeleteCallbacksBefore(t.Context(), now.Add(-callmeback.MessageRetention)); err != nil {
@@ -259,7 +373,7 @@ func TestOldCallbacksAndDeliveriesAreDeletedByAge(t *testing.T) {
 		t.Errorf("the new callback is gone: %v", err)
 	}
 	deliveries, _ := forwards.FindDeliveries(t.Context(), f.ID)
-	if len(deliveries) != 1 || deliveries[0].CallbackID != fresh.ID {
+	if len(deliveries) != 1 || deliveries[0].CallbackID != newDelivery.ID {
 		t.Errorf("deliveries = %+v, want only the new one", deliveries)
 	}
 }

@@ -79,9 +79,9 @@ func rateLimit(max int, key func(fiber.Ctx) string) fiber.Handler {
 // clientIP keys a limit by the client's address.
 func clientIP(c fiber.Ctx) string { return c.IP() }
 
-// endpointID keys a limit by the endpoint a capture is for, so one noisy
-// sender can't fill the database, while other endpoints keep capturing.
-func endpointID(c fiber.Ctx) string { return c.Params("id") }
+// captureID keys a limit by the endpoint or callback a capture is for, so
+// one noisy sender can't fill the database, while the others keep capturing.
+func captureID(c fiber.Ctx) string { return c.Params("id") }
 
 // cacheAssets lets browsers keep the build's assets for a year: Vite puts a
 // content hash in their names, so a new build means new URLs. index.html is

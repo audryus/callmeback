@@ -252,8 +252,9 @@ type testServer struct {
 // memForwards is a ForwardService in memory. It doesn't check the limit
 // or the endpoint's owner: postgres tests cover those.
 type memForwards struct {
-	mu   sync.Mutex
-	byID map[string]*callmeback.Forward
+	mu       sync.Mutex
+	byID     map[string]*callmeback.Forward
+	received []*callmeback.Callback // requests received on /f/
 }
 
 func (m *memForwards) CreateForward(_ context.Context, f *callmeback.Forward) error {
@@ -263,6 +264,19 @@ func (m *memForwards) CreateForward(_ context.Context, f *callmeback.Forward) er
 	f.CreatedAt = time.Now()
 	copy := *f
 	m.byID[f.ID] = &copy
+	return nil
+}
+
+func (m *memForwards) ReceiveCallback(_ context.Context, id string, c *callmeback.Callback) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f := m.byID[id]
+	if f == nil || f.DeletedAt != nil {
+		return callmeback.ErrForwardNotFound
+	}
+	c.ID = uuid.NewV7().String()
+	copy := *c
+	m.received = append(m.received, &copy)
 	return nil
 }
 
@@ -292,10 +306,11 @@ func (m *memForwards) DeleteForward(_ context.Context, id, userID string) error 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	f := m.byID[id]
-	if f == nil || f.UserID != userID {
+	if f == nil || f.UserID != userID || f.DeletedAt != nil {
 		return callmeback.ErrForwardNotFound
 	}
-	delete(m.byID, id)
+	now := time.Now()
+	f.DeletedAt = &now
 	return nil
 }
 

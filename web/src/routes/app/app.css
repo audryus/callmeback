@@ -5,6 +5,16 @@
 .small {
   font-size: 14px;
 }
+.badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  vertical-align: middle;
+}
 .card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -577,6 +587,12 @@
 .settings dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.url-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 .settings code {
   color: var(--syn-key);

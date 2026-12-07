@@ -47,6 +47,8 @@ func newUser(t testing.TB, db *DB) string {
 	id := uuid.NewV4().String()
 	t.Cleanup(func() {
 		ctx := context.Background()
+		// Forwards don't go with the endpoint any more: delete them first.
+		db.pool.Exec(ctx, "DELETE FROM callmeback.forwards WHERE user_id = $1", id)
 		db.pool.Exec(ctx, "DELETE FROM callmeback.endpoints WHERE user_id = $1", id)
 		db.pool.Exec(ctx, "DELETE FROM callmeback.sessions WHERE user_id = $1", id)
 	})

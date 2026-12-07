@@ -44,10 +44,14 @@ export type Endpoint = {
 
 /**
  * The URL to send callbacks to, on the origin this page came from. Whatever
- * serves the page also serves /c/ (Go, or Vite's proxy in dev), so this works
- * even when CALLMEBACK_PUBLIC_URL names another port, as Endpoint.url does.
+ * serves the page also serves /c/ and /f/ (Go, or Vite's proxy in dev), so
+ * this works even when CALLMEBACK_PUBLIC_URL names another port, as
+ * Endpoint.url does.
  */
 export const captureUrl = (id: string) => `${location.origin}/c/${id}`
+
+/** The URL a callback receives on: what the user gives their services. */
+export const forwardUrl = (id: string) => `${location.origin}/f/${id}`
 
 export type CallbackSummary = {
   id: string
@@ -70,12 +74,13 @@ export type Callback = Omit<CallbackSummary, 'size'> & {
  * fixed headers are secret: the API gives back their names only. */
 export type Forward = {
   id: string
-  endpoint_id: string
   name: string
   url: string
   idempotency_header: string
   header_names: string[]
   created_at: string
+  /** Set once deleted: read-only, kept until sent or 24 hours. */
+  deleted_at: string | null
 }
 
 /** One try to send a delivery. status_code is 0 when no answer came. */

@@ -156,8 +156,9 @@ func cleanExpiredSessions(sessions callmeback.SessionService, logger *slog.Logge
 const messageCleanupInterval = time.Minute
 
 // deleteOldMessages deletes, every messageCleanupInterval, the callbacks
-// older than MessageRetention and the deliveries older than
-// DeliveryRetention, until the returned func is called.
+// older than MessageRetention, the deliveries older than DeliveryRetention
+// and the soft-deleted forwards that are spent or old, until the returned
+// func is called.
 func deleteOldMessages(callbacks callmeback.CallbackService, deliveries callmeback.DeliveryService, logger *slog.Logger) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -178,6 +179,11 @@ func deleteOldMessages(callbacks callmeback.CallbackService, deliveries callmeba
 					logger.Error("cannot delete old deliveries", slog.Any("error", err))
 				} else if n > 0 {
 					logger.Info("old deliveries deleted", slog.Int64("count", n))
+				}
+				if n, err := deliveries.DeleteSpentForwards(ctx, now.Add(-callmeback.DeletedForwardRetention)); err != nil {
+					logger.Error("cannot delete spent forwards", slog.Any("error", err))
+				} else if n > 0 {
+					logger.Info("spent forwards deleted", slog.Int64("count", n))
 				}
 			}
 		}

@@ -36,6 +36,10 @@ const (
 	// deliveries hold their own copy of the request.
 	DeliveryRetention = 24 * time.Hour
 
+	// DeletedForwardRetention is how long a soft-deleted callback is kept:
+	// until what it queued is sent, or this long, whichever comes first.
+	DeletedForwardRetention = 24 * time.Hour
+
 	// MaxAttemptResponseBody is how much of the target's answer an attempt
 	// keeps.
 	MaxAttemptResponseBody = 1024
@@ -46,22 +50,27 @@ const (
 	DefaultIdempotencyHeader = "Idempotency-Key"
 )
 
-// Forward sends every callback an endpoint captures on to the user's own
-// URL, adding fixed headers (an API key, a bearer token). The headers are
-// secrets: they are stored encrypted and never sent back to the browser.
+// Forward receives requests on its own URL, PublicURL + "/f/" + ID, and
+// sends them on to the user's own URL, adding fixed headers (an API key, a
+// bearer token). It is independent of an endpoint: endpoints capture and
+// show, callbacks forward. The headers are secrets: they are stored
+// encrypted and never sent back to the browser.
 //
-// Every attempt carries the callback's ID (a UUID) in IdempotencyHeader, so
-// the target can drop a callback it already processed when a retry repeats
+// Every attempt carries the request's ID (a UUID) in IdempotencyHeader, so
+// the target can drop a request it already processed when a retry repeats
 // it.
 type Forward struct {
 	ID                string
 	UserID            string
-	EndpointID        string
 	Name              string
 	URL               string
 	IdempotencyHeader string // DefaultIdempotencyHeader when left empty
 	Headers           []Header
 	CreatedAt         time.Time
+	// DeletedAt is set once the callback is deleted: nothing new is queued
+	// for it, what is queued is still sent, and the row is removed when the
+	// outbox is empty or DeletedForwardRetention passes.
+	DeletedAt *time.Time
 }
 
 // Header is one fixed header a forward adds to what it sends.
@@ -114,12 +123,17 @@ type DeliveryJob struct {
 	Callback          *Callback
 }
 
-// ForwardService stores the users' forwards.
+// ForwardService stores the users' forwards and receives what is sent to
+// them.
 type ForwardService interface {
 	// CreateForward stores f, setting its ID and CreatedAt. Returns
-	// ErrForwardLimit if f.UserID already has MaxForwardsPerUser, and
-	// ErrEndpointNotFound if f.EndpointID isn't the user's.
+	// ErrForwardLimit if f.UserID already has MaxForwardsPerUser.
 	CreateForward(ctx context.Context, f *Forward) error
+
+	// ReceiveCallback queues c for delivery to the forward id's URL,
+	// setting its ID. Returns ErrForwardNotFound if the callback doesn't
+	// exist or was deleted.
+	ReceiveCallback(ctx context.Context, id string, c *Callback) error
 
 	// FindForwardsByUser returns the user's forwards, newest first.
 	FindForwardsByUser(ctx context.Context, userID string) ([]*Forward, error)
@@ -127,7 +141,9 @@ type ForwardService interface {
 	// FindForward returns the forward id of userID, or ErrForwardNotFound.
 	FindForward(ctx context.Context, id, userID string) (*Forward, error)
 
-	// DeleteForward deletes the forward id of userID and its deliveries.
+	// DeleteForward soft-deletes the forward id of userID: nothing new is
+	// queued for it, what is queued is still sent, and its history stays
+	// readable until the outbox is empty or DeletedForwardRetention passes.
 	// Returns ErrForwardNotFound if the user has no such forward.
 	DeleteForward(ctx context.Context, id, userID string) error
 
@@ -154,6 +170,11 @@ type DeliveryService interface {
 	// DeleteDeliveriesBefore deletes the deliveries queued before before,
 	// with their attempts, and returns how many.
 	DeleteDeliveriesBefore(ctx context.Context, before time.Time) (int64, error)
+
+	// DeleteSpentForwards deletes the soft-deleted forwards that have
+	// nothing left to send or were deleted before before, with their
+	// deliveries and attempts.
+	DeleteSpentForwards(ctx context.Context, before time.Time) (int64, error)
 }
 
 // ValidateForward trims f's fields, fills in the default idempotency header

@@ -13,12 +13,12 @@ import (
 // names go back, never their values.
 type forwardResponse struct {
 	ID                string    `json:"id"`
-	EndpointID        string    `json:"endpoint_id"`
 	Name              string    `json:"name"`
 	URL               string    `json:"url"`
-	IdempotencyHeader string    `json:"idempotency_header"`
-	HeaderNames       []string  `json:"header_names"`
-	CreatedAt         time.Time `json:"created_at"`
+	IdempotencyHeader string     `json:"idempotency_header"`
+	HeaderNames       []string   `json:"header_names"`
+	CreatedAt         time.Time  `json:"created_at"`
+	DeletedAt         *time.Time `json:"deleted_at"`
 }
 
 func newForwardResponse(f *callmeback.Forward) *forwardResponse {
@@ -28,12 +28,12 @@ func newForwardResponse(f *callmeback.Forward) *forwardResponse {
 	}
 	return &forwardResponse{
 		ID:                f.ID,
-		EndpointID:        f.EndpointID,
 		Name:              f.Name,
 		URL:               f.URL,
 		IdempotencyHeader: f.IdempotencyHeader,
 		HeaderNames:       names,
 		CreatedAt:         f.CreatedAt,
+		DeletedAt:         f.DeletedAt,
 	}
 }
 
@@ -75,11 +75,10 @@ func (s *Server) handleListForwards(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"forwards": out})
 }
 
-// handleCreateForward creates a forward from one of the user's endpoints to
-// a URL of theirs.
+// handleCreateForward creates a forward: a URL of the user's own that
+// receives on /f/{id} and sends on to the target URL.
 func (s *Server) handleCreateForward(c fiber.Ctx) error {
 	var body struct {
-		EndpointID        string `json:"endpoint_id"`
 		Name              string `json:"name"`
 		URL               string `json:"url"`
 		IdempotencyHeader string `json:"idempotency_header"`
@@ -91,13 +90,8 @@ func (s *Server) handleCreateForward(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return callmeback.ErrInvalidRequest
 	}
-	endpointID, ok := parseID(body.EndpointID)
-	if !ok {
-		return callmeback.ErrEndpointNotFound
-	}
 	f := &callmeback.Forward{
 		UserID:            userFrom(c).ID,
-		EndpointID:        endpointID,
 		Name:              body.Name,
 		URL:               body.URL,
 		IdempotencyHeader: body.IdempotencyHeader,
@@ -161,8 +155,9 @@ func (s *Server) handleGetForward(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"forward": newForwardResponse(f), "deliveries": out})
 }
 
-// handleDeleteForward deletes one of the user's forwards and its
-// deliveries; nothing more is sent to its URL.
+// handleDeleteForward soft-deletes one of the user's forwards: nothing new
+// is queued for it, what is queued is still sent, and its history stays
+// readable until it is spent or 24 h pass.
 func (s *Server) handleDeleteForward(c fiber.Ctx) error {
 	id, ok := parseID(c.Params("id"))
 	if !ok {

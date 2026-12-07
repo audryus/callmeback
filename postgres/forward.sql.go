@@ -65,6 +65,8 @@ type ClaimDeliveriesRow struct {
 // ClaimDeliveries holds up to @max_rows pending deliveries whose lease has
 // ended, oldest first, but never more than @per_forward in flight for one
 // forward: a URL that hangs can't take every worker. Reads what they send.
+// A soft-deleted forward's queued deliveries are still sent: nothing new is
+// queued for it (InsertCallback skips it), but what it already has drains.
 func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams) ([]ClaimDeliveriesRow, error) {
 	rows, err := q.db.Query(ctx, claimDeliveries, arg.LeaseSeconds, arg.PerForward, arg.MaxRows)
 	if err != nil {
@@ -99,10 +101,11 @@ func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams
 }
 
 const countForwardsByUser = `-- name: CountForwardsByUser :one
-SELECT count(*) FROM callmeback.forwards WHERE user_id = $1::uuid
+SELECT count(*) FROM callmeback.forwards WHERE user_id = $1::uuid AND deleted_at IS NULL
 `
 
-// CountForwardsByUser counts the user's forwards.
+// CountForwardsByUser counts the user's live forwards: a soft-deleted one
+// no longer counts against the free plan's limit.
 func (q *Queries) CountForwardsByUser(ctx context.Context, userID string) (int64, error) {
 	row := q.db.QueryRow(ctx, countForwardsByUser, userID)
 	var count int64
@@ -110,16 +113,54 @@ func (q *Queries) CountForwardsByUser(ctx context.Context, userID string) (int64
 	return count, err
 }
 
+const createDelivery = `-- name: CreateDelivery :one
+INSERT INTO callmeback.deliveries (id, forward_id, callback_id, method, path, query, headers, body, received_at)
+SELECT $1, f.id, $1, $2, $3, $4, $5, $6, $7
+FROM callmeback.forwards f
+WHERE f.id = $8::uuid AND f.deleted_at IS NULL
+RETURNING id
+`
+
+type CreateDeliveryParams struct {
+	ID         string
+	Method     string
+	Path       string
+	Query      string
+	Headers    []byte
+	Body       []byte
+	ReceivedAt time.Time
+	ForwardID  string
+}
+
+// CreateDelivery queues a request received at /f/{id} for delivery to the
+// callback's URL. The request ID is the delivery ID (UUIDv7, made by the
+// backend) and goes out as the idempotency key. Zero rows: the callback
+// doesn't exist or was soft-deleted.
+func (q *Queries) CreateDelivery(ctx context.Context, arg CreateDeliveryParams) (string, error) {
+	row := q.db.QueryRow(ctx, createDelivery,
+		arg.ID,
+		arg.Method,
+		arg.Path,
+		arg.Query,
+		arg.Headers,
+		arg.Body,
+		arg.ReceivedAt,
+		arg.ForwardID,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createForward = `-- name: CreateForward :one
-INSERT INTO callmeback.forwards (id, user_id, endpoint_id, name, url, idempotency_header, headers)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO callmeback.forwards (id, user_id, name, url, idempotency_header, headers)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING created_at
 `
 
 type CreateForwardParams struct {
 	ID                string
 	UserID            string
-	EndpointID        string
 	Name              string
 	Url               string
 	IdempotencyHeader string
@@ -131,7 +172,6 @@ func (q *Queries) CreateForward(ctx context.Context, arg CreateForwardParams) (t
 	row := q.db.QueryRow(ctx, createForward,
 		arg.ID,
 		arg.UserID,
-		arg.EndpointID,
 		arg.Name,
 		arg.Url,
 		arg.IdempotencyHeader,
@@ -157,8 +197,9 @@ func (q *Queries) DeleteDeliveriesBefore(ctx context.Context, before time.Time) 
 }
 
 const deleteForward = `-- name: DeleteForward :execrows
-DELETE FROM callmeback.forwards
-WHERE id = $1 AND user_id = $2
+UPDATE callmeback.forwards
+SET deleted_at = now()
+WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 `
 
 type DeleteForwardParams struct {
@@ -166,10 +207,32 @@ type DeleteForwardParams struct {
 	UserID string
 }
 
-// DeleteForward deletes a user's forward and its deliveries. Zero rows: not
-// the user's, or gone.
+// DeleteForward soft-deletes a user's forward: nothing new is queued for it,
+// what is queued is still sent, and the cleanup deletes it once spent. Zero
+// rows: not the user's, gone, or already deleted.
 func (q *Queries) DeleteForward(ctx context.Context, arg DeleteForwardParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteForward, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSpentForwards = `-- name: DeleteSpentForwards :execrows
+DELETE FROM callmeback.forwards f
+WHERE f.deleted_at IS NOT NULL
+  AND (f.deleted_at < $1::timestamptz
+       OR NOT EXISTS (
+           SELECT 1 FROM callmeback.deliveries d
+           WHERE d.forward_id = f.id AND d.status = 'pending'
+       ))
+`
+
+// DeleteSpentForwards deletes the soft-deleted forwards that have nothing
+// left to send or were deleted before @before, with their deliveries and
+// attempts.
+func (q *Queries) DeleteSpentForwards(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSpentForwards, before)
 	if err != nil {
 		return 0, err
 	}
@@ -194,7 +257,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getForward = `-- name: GetForward :one
-SELECT id, user_id, endpoint_id, name, url, idempotency_header, headers, created_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
 FROM callmeback.forwards
 WHERE id = $1 AND user_id = $2
 `
@@ -204,19 +267,19 @@ type GetForwardParams struct {
 	UserID string
 }
 
-// GetForward reads one of a user's forwards.
+// GetForward reads one of a user's forwards, soft-deleted or not.
 func (q *Queries) GetForward(ctx context.Context, arg GetForwardParams) (CallmebackForward, error) {
 	row := q.db.QueryRow(ctx, getForward, arg.ID, arg.UserID)
 	var i CallmebackForward
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
-		&i.EndpointID,
 		&i.Name,
 		&i.Url,
 		&i.IdempotencyHeader,
 		&i.Headers,
 		&i.CreatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -248,23 +311,6 @@ func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) er
 		arg.ResponseBody,
 	)
 	return err
-}
-
-const isEndpointOwner = `-- name: IsEndpointOwner :one
-SELECT EXISTS (SELECT 1 FROM callmeback.endpoints WHERE id = $1::uuid AND user_id = $2::uuid)
-`
-
-type IsEndpointOwnerParams struct {
-	ID     string
-	UserID string
-}
-
-// IsEndpointOwner tells whether the endpoint is the user's.
-func (q *Queries) IsEndpointOwner(ctx context.Context, arg IsEndpointOwnerParams) (bool, error) {
-	row := q.db.QueryRow(ctx, isEndpointOwner, arg.ID, arg.UserID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const listAttemptsByForward = `-- name: ListAttemptsByForward :many
@@ -364,13 +410,14 @@ func (q *Queries) ListDeliveries(ctx context.Context, forwardID string) ([]ListD
 }
 
 const listForwardsByUser = `-- name: ListForwardsByUser :many
-SELECT id, user_id, endpoint_id, name, url, idempotency_header, headers, created_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
 FROM callmeback.forwards
 WHERE user_id = $1
 ORDER BY created_at DESC, id
 `
 
-// ListForwardsByUser reads a user's forwards, newest first.
+// ListForwardsByUser reads a user's forwards, newest first, soft-deleted
+// ones included until the cleanup removes them.
 func (q *Queries) ListForwardsByUser(ctx context.Context, userID string) ([]CallmebackForward, error) {
 	rows, err := q.db.Query(ctx, listForwardsByUser, userID)
 	if err != nil {
@@ -383,12 +430,12 @@ func (q *Queries) ListForwardsByUser(ctx context.Context, userID string) ([]Call
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
-			&i.EndpointID,
 			&i.Name,
 			&i.Url,
 			&i.IdempotencyHeader,
 			&i.Headers,
 			&i.CreatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}

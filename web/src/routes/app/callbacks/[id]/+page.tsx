@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useLoaderData, useNavigate, useRevalidator, type LoaderFunctionArgs } from 'react-router'
 import { ArrowLeft, CircleCheck, CircleX, LoaderCircle, Trash2 } from 'lucide-react'
+import { Alert } from '../../../../components/Alert'
 import { ConfirmDialog } from '../../../../components/Dialog'
-import { api, type Attempt, type Delivery, type Endpoint, type Forward } from '../../../../lib/api'
+import { CopyButton } from '../../../../components/CopyButton'
+import { api, forwardUrl, type Attempt, type Delivery, type Forward } from '../../../../lib/api'
 import { ago } from '../../../../lib/format'
 import { getLocale, m } from '../../../../lib/i18n'
 
@@ -11,11 +13,7 @@ import { getLocale, m } from '../../../../lib/i18n'
 const pollEvery = 2000
 
 export async function load({ params }: LoaderFunctionArgs) {
-  const [detail, { endpoints }] = await Promise.all([
-    api<{ forward: Forward; deliveries: Delivery[] }>('GET', `/api/forwards/${params.id}`),
-    api<{ endpoints: Endpoint[] }>('GET', '/api/endpoints'),
-  ])
-  return { ...detail, endpoint: endpoints.find((e) => e.id === detail.forward.endpoint_id) }
+  return api<{ forward: Forward; deliveries: Delivery[] }>('GET', `/api/forwards/${params.id}`)
 }
 
 const statusIcon = { pending: LoaderCircle, delivered: CircleCheck, failed: CircleX }
@@ -31,17 +29,21 @@ const ms = (n: number) =>
   new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' }).format(n)
 
 export default function CallbackDetail() {
-  const { forward, deliveries, endpoint } = useLoaderData<typeof load>()
+  const { forward, deliveries } = useLoaderData<typeof load>()
   const revalidator = useRevalidator()
   const navigate = useNavigate()
   const [asking, setAsking] = useState(false)
+  const deleted = forward.deleted_at !== null
 
   useEffect(() => {
+    // A deleted callback's row is removed once its outbox is empty: stop
+    // polling so the page doesn't hit the 404 it leaves behind.
+    if (deleted) return
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible' && revalidator.state === 'idle') revalidator.revalidate()
     }, pollEvery)
     return () => clearInterval(timer)
-  }, [revalidator])
+  }, [revalidator, deleted])
 
   async function deleteForward() {
     await api('DELETE', `/api/forwards/${forward.id}`)
@@ -57,13 +59,16 @@ export default function CallbackDetail() {
       <div className="page-head inspector-head">
         <div>
           <h1>{forward.name || m.untitled_callback()}</h1>
-          <code className="endpoint-url">{forward.url}</code>
+          <code className="endpoint-url">{forwardUrl(forward.id)}</code>
         </div>
-        <button type="button" className="btn btn-danger btn-sm" onClick={() => setAsking(true)}>
-          <Trash2 size={16} aria-hidden="true" />
-          {m.delete_callback()}
-        </button>
+        {!deleted && (
+          <button type="button" className="btn btn-danger btn-sm" onClick={() => setAsking(true)}>
+            <Trash2 size={16} aria-hidden="true" />
+            {m.delete_callback()}
+          </button>
+        )}
       </div>
+      {deleted && <Alert tone="warning">{m.callback_deleted_notice()}</Alert>}
       <ConfirmDialog
         open={asking}
         title={m.delete_callback()}
@@ -77,9 +82,16 @@ export default function CallbackDetail() {
 
       <dl className="card settings">
         <div>
-          <dt>{m.source_endpoint()}</dt>
+          <dt>{m.receive_url()}</dt>
+          <dd className="url-row">
+            <code>{forwardUrl(forward.id)}</code>
+            <CopyButton text={forwardUrl(forward.id)} label={m.copy_url()} />
+          </dd>
+        </div>
+        <div>
+          <dt>{m.target_url()}</dt>
           <dd>
-            <Link to={`/e/${forward.endpoint_id}`}>{endpoint?.name || m.untitled_endpoint()}</Link>
+            <code>{forward.url}</code>
           </dd>
         </div>
         <div>
@@ -114,12 +126,14 @@ export default function CallbackDetail() {
           {m.deliveries()}
         </h2>
         {deliveries.length === 0 ? (
-          <div className="card waiting">
-            <p className="muted">
-              <span className="pulse" aria-hidden="true" />
-              {m.no_deliveries()}
-            </p>
-          </div>
+          !deleted && (
+            <div className="card waiting">
+              <p className="muted">
+                <span className="pulse" aria-hidden="true" />
+                {m.no_deliveries()}
+              </p>
+            </div>
+          )
         ) : (
           <ul className="deliveries" aria-label={m.deliveries()}>
             {deliveries.map((d) => (

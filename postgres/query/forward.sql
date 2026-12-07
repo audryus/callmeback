@@ -1,45 +1,68 @@
 -- CreateForward inserts a forward and returns its creation time.
 -- name: CreateForward :one
-INSERT INTO callmeback.forwards (id, user_id, endpoint_id, name, url, idempotency_header, headers)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO callmeback.forwards (id, user_id, name, url, idempotency_header, headers)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING created_at;
 
--- ListForwardsByUser reads a user's forwards, newest first.
+-- ListForwardsByUser reads a user's forwards, newest first, soft-deleted
+-- ones included until the cleanup removes them.
 -- name: ListForwardsByUser :many
-SELECT id, user_id, endpoint_id, name, url, idempotency_header, headers, created_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
 FROM callmeback.forwards
 WHERE user_id = $1
 ORDER BY created_at DESC, id;
 
--- GetForward reads one of a user's forwards.
+-- GetForward reads one of a user's forwards, soft-deleted or not.
 -- name: GetForward :one
-SELECT id, user_id, endpoint_id, name, url, idempotency_header, headers, created_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
 FROM callmeback.forwards
 WHERE id = $1 AND user_id = $2;
 
--- DeleteForward deletes a user's forward and its deliveries. Zero rows: not
--- the user's, or gone.
+-- CreateDelivery queues a request received at /f/{id} for delivery to the
+-- callback's URL. The request ID is the delivery ID (UUIDv7, made by the
+-- backend) and goes out as the idempotency key. Zero rows: the callback
+-- doesn't exist or was soft-deleted.
+-- name: CreateDelivery :one
+INSERT INTO callmeback.deliveries (id, forward_id, callback_id, method, path, query, headers, body, received_at)
+SELECT @id, f.id, @id, @method, @path, @query, @headers, @body, @received_at
+FROM callmeback.forwards f
+WHERE f.id = @forward_id::uuid AND f.deleted_at IS NULL
+RETURNING id;
+
+-- DeleteForward soft-deletes a user's forward: nothing new is queued for it,
+-- what is queued is still sent, and the cleanup deletes it once spent. Zero
+-- rows: not the user's, gone, or already deleted.
 -- name: DeleteForward :execrows
-DELETE FROM callmeback.forwards
-WHERE id = $1 AND user_id = $2;
+UPDATE callmeback.forwards
+SET deleted_at = now()
+WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL;
 
 -- LockUserForwards holds, until the transaction ends, a lock on creating
 -- forwards for the user, so two creates can't both pass the limit check.
 -- name: LockUserForwards :exec
 SELECT pg_advisory_xact_lock(hashtextextended('callmeback.forwards:' || @user_id::text, 0));
 
--- CountForwardsByUser counts the user's forwards.
+-- CountForwardsByUser counts the user's live forwards: a soft-deleted one
+-- no longer counts against the free plan's limit.
 -- name: CountForwardsByUser :one
-SELECT count(*) FROM callmeback.forwards WHERE user_id = @user_id::uuid;
-
--- IsEndpointOwner tells whether the endpoint is the user's.
--- name: IsEndpointOwner :one
-SELECT EXISTS (SELECT 1 FROM callmeback.endpoints WHERE id = @id::uuid AND user_id = @user_id::uuid);
+SELECT count(*) FROM callmeback.forwards WHERE user_id = @user_id::uuid AND deleted_at IS NULL;
 
 -- DeleteDeliveriesBefore deletes deliveries queued before @before, with
 -- their attempts.
 -- name: DeleteDeliveriesBefore :execrows
 DELETE FROM callmeback.deliveries WHERE created_at < @before;
+
+-- DeleteSpentForwards deletes the soft-deleted forwards that have nothing
+-- left to send or were deleted before @before, with their deliveries and
+-- attempts.
+-- name: DeleteSpentForwards :execrows
+DELETE FROM callmeback.forwards f
+WHERE f.deleted_at IS NOT NULL
+  AND (f.deleted_at < @before::timestamptz
+       OR NOT EXISTS (
+           SELECT 1 FROM callmeback.deliveries d
+           WHERE d.forward_id = f.id AND d.status = 'pending'
+       ));
 
 -- LockClaims holds, until the transaction ends, the right to claim, so
 -- two workers can't both fill a forward's in-flight slots.
@@ -49,6 +72,8 @@ SELECT pg_advisory_xact_lock(hashtextextended('callmeback.deliveries:claim', 0))
 -- ClaimDeliveries holds up to @max_rows pending deliveries whose lease has
 -- ended, oldest first, but never more than @per_forward in flight for one
 -- forward: a URL that hangs can't take every worker. Reads what they send.
+-- A soft-deleted forward's queued deliveries are still sent: nothing new is
+-- queued for it (CreateDelivery skips it), but what it already has drains.
 -- name: ClaimDeliveries :many
 WITH claimed AS (
     UPDATE callmeback.deliveries d

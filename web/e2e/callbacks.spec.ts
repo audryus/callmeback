@@ -15,12 +15,12 @@ const endpoint = {
 }
 const forward = {
   id: '2b9d6f4e-1c3a-4e5f-8a7b-9c0d1e2f3a4b',
-  endpoint_id: endpoint.id,
   name: 'Production',
   url: 'https://api.example.com/webhooks',
   idempotency_header: 'Idempotency-Key',
   header_names: ['Authorization'],
   created_at: new Date().toISOString(),
+  deleted_at: null,
 }
 const attempt = (status_code: number, error = '', body = '') => ({
   started_at: new Date().toISOString(),
@@ -69,17 +69,6 @@ test('the menu moves between endpoints and callbacks and marks the current page'
   await expect(menu.getByRole('link', { name: 'Endpoints' })).not.toHaveAttribute('aria-current', 'page')
 })
 
-test('a callback needs an endpoint to send from', async ({ page }) => {
-  await signedIn(page, [])
-  await page.route('**/api/forwards', (r) => json(r, { forwards: [] }))
-  await page.goto('/app/callbacks')
-
-  await expect(page.getByText('Create your endpoint first')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Create callback' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Go to endpoints' }).click()
-  await expect(page).toHaveURL(/\/app$/)
-})
-
 test('a free user creates one callback; its header values are sent once and never shown', async ({ page }) => {
   await signedIn(page)
   let created = false
@@ -112,7 +101,6 @@ test('a free user creates one callback; its header values are sent once and neve
 
   await expect(page).toHaveURL(new RegExp(`/app/callbacks/${forward.id}$`))
   expect(posted[1]).toEqual({
-    endpoint_id: endpoint.id,
     name: 'Production',
     url: forward.url,
     idempotency_header: '',
@@ -157,7 +145,8 @@ test('the callback is deleted only after confirming', async ({ page }) => {
     }
     return json(r, { forward, deliveries: [] })
   })
-  await page.route('**/api/forwards', (r) => json(r, { forwards: deleted ? [] : [forward] }))
+  const softDeleted = { ...forward, deleted_at: new Date().toISOString() }
+  await page.route('**/api/forwards', (r) => json(r, { forwards: deleted ? [softDeleted] : [forward] }))
   await page.goto(`/app/callbacks/${forward.id}`)
 
   const dialog = page.getByRole('dialog', { name: 'Delete callback' })
@@ -169,5 +158,18 @@ test('the callback is deleted only after confirming', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete callback' }).click()
   await expect(page).toHaveURL(/\/app\/callbacks$/)
   expect(deleted).toBe(true)
+  // It stays listed, marked Deleted, and the limit is free for a new one.
+  await expect(page.getByText('Deleted', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Create callback' })).toBeVisible()
+})
+
+test('a deleted callback is read-only', async ({ page }) => {
+  await signedIn(page)
+  const softDeleted = { ...forward, deleted_at: new Date().toISOString() }
+  await page.route(`**/api/forwards/${forward.id}`, (r) => json(r, { forward: softDeleted, deliveries: [failed] }))
+  await page.goto(`/app/callbacks/${forward.id}`)
+
+  await expect(page.getByRole('button', { name: 'Delete callback' })).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText('This callback was deleted')
+  await expect(page.getByRole('list', { name: 'Deliveries' })).toBeVisible()
 })
