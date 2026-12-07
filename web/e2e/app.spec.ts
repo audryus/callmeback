@@ -321,3 +321,18 @@ test('the app states the limits the server is configured with', async ({ page })
   await page.goto('/app')
   await expect(page.getByText('Endpoints per account: 3 · Requests kept per endpoint: 500 · Kept for: 7 days')).toBeVisible()
 })
+
+test('an unknown address shows a not-found page with a way home', async ({ page }) => {
+  await page.goto('/.env')
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Go to the home page' })).toHaveAttribute('href', '/')
+})
+
+test('a server failure shows an error page that offers to try again', async ({ page }) => {
+  await page.route('**/api/auth/me', (r) =>
+    json(r, { error: { code: 'INTERNAL_ERROR', message: 'internal error' } }, 500),
+  )
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+})

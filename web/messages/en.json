@@ -183,5 +183,12 @@
   "local_flow_label": "A webhook going from a service, through callmeback and your browser, to your local server",
   "local_flow_browser": "your browser tab",
   "faq6_q": "Can a webhook reach the server running on my machine?",
-  "faq6_a": "Yes. Create a callback with a localhost URL, like http://localhost:3000/webhooks. Our servers can't reach your machine, so while callmeback is open in a tab, your browser sends each request there. Your local server must allow CORS from callmeback, and your browser may ask once to let the site reach your local network."
+  "faq6_a": "Yes. Create a callback with a localhost URL, like http://localhost:3000/webhooks. Our servers can't reach your machine, so while callmeback is open in a tab, your browser sends each request there. Your local server must allow CORS from callmeback, and your browser may ask once to let the site reach your local network.",
+
+  "not_found_title": "Page not found",
+  "not_found_lead": "There is nothing at this address. Check the link, or start again from the home page.",
+  "error_title": "Something went wrong",
+  "error_lead": "We could not load this page. Try again in a moment.",
+  "error_try_again": "Try again",
+  "error_go_home": "Go to the home page"
 }

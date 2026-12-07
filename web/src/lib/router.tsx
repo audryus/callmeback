@@ -15,6 +15,7 @@
 import { createBrowserRouter, type LoaderFunction, type RouteObject } from 'react-router'
 import type { ComponentType } from 'react'
 import { basename } from './i18n'
+import { ErrorPage } from '../components/ErrorPage'
 
 type RouteModule = { default: ComponentType; load?: LoaderFunction }
 type Importer = () => Promise<RouteModule>
@@ -69,9 +70,10 @@ const tree = buildTree()
 
 export const router = createBrowserRouter(
   [
+    // Unknown paths and failed pages show ErrorPage (404 or 500 texts).
     tree.layout
-      ? { path: '/', lazy: lazy(tree.layout), children: toRoutes(tree) }
-      : { path: '/', children: toRoutes(tree) },
+      ? { path: '/', lazy: lazy(tree.layout), children: toRoutes(tree), errorElement: <ErrorPage /> }
+      : { path: '/', children: toRoutes(tree), errorElement: <ErrorPage /> },
   ],
   { basename: basename() },
 )

@@ -72,3 +72,9 @@
 - **Rejected:** restarting the whole goroutine after a panic (one bad delivery would drop every in-flight one), relying on the container restart policy (drops everything in flight).
 - `Within` defers its rollback, so a panic or `t.Fatal` inside a transaction returns the connection to the pool. Making `Within` join an outer transaction was rejected: nothing nests it now, so it would only serve nesting we don't have.
 
+
+## 2026-12-07: error pages, cloud compose
+
+- **404/500 pages in React only (option A, user chose it)**: the router's `errorElement` (`ErrorPage.tsx`) shows not-found for unmatched paths and an error with Try again for anything else. Unknown paths still answer HTTP 200 with `index.html`. Rejected: Go answering 404 for unknown paths (it would need its own copy of the frontend's routes, and a new page left off that list would 404 in production); plain HTML pages from Go (a second copy of the styles and translations).
+- **Probes like `/.env` are harmless**: the image is `scratch` with only the binary (`.dockerignore` lets in `bin/callmeback` alone), and the binary serves only the embedded `web/dist`.
+- **`build/compose.cloud.yml`** for the cloud deploy: env from `.env`, a `migrate` one-shot, external `nginx` network, Supabase Session pooler for `CALLMEBACK_DATABASE_URL`.
