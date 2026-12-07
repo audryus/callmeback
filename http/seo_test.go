@@ -89,7 +89,7 @@ func TestOnlyLandingPagesAreIndexed(t *testing.T) {
 func TestCrawlersFindTheSitemapAndStayOutOfTheAPIAndCaptures(t *testing.T) {
 	s := seoServer()
 	_, robots := fetch(t, s, "/robots.txt")
-	for _, want := range []string{"Disallow: /api/", "Disallow: /c/", "Sitemap: " + testPublicURL + "/sitemap.xml"} {
+	for _, want := range []string{"Disallow: /api/", "Disallow: /c/", "Disallow: /f/", "Sitemap: " + testPublicURL + "/sitemap.xml"} {
 		if !strings.Contains(robots, want) {
 			t.Errorf("robots.txt misses %q:\n%s", want, robots)
 		}

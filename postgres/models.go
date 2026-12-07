@@ -24,10 +24,10 @@ type CallmebackCallback struct {
 type CallmebackForward struct {
 	ID                string
 	UserID            string
-	EndpointID        string
 	Name              string
 	Url               string
 	IdempotencyHeader string
 	Headers           []byte
 	CreatedAt         time.Time
+	DeletedAt         *time.Time
 }

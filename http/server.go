@@ -62,10 +62,13 @@ func NewServer(addr string, frontend fs.FS, logger *slog.Logger) *Server {
 
 	s.useMiddleware()
 
-	// The capture route takes requests from anywhere, with any method.
-	captureLimit := rateLimit(callbacksPerEndpointMinute, endpointID)
+	// The capture routes take requests from anywhere, with any method:
+	// endpoints store what arrives, callbacks send it on to the user.
+	captureLimit := rateLimit(callbacksPerEndpointMinute, captureID)
 	s.app.All(capturePrefix+":id", captureLimit, s.handleCapture)
 	s.app.All(capturePrefix+":id/*", captureLimit, s.handleCapture)
+	s.app.All(forwardPrefix+":id", captureLimit, s.handleForwardCapture)
+	s.app.All(forwardPrefix+":id/*", captureLimit, s.handleForwardCapture)
 
 	api := s.app.Group("/api", s.crossOriginProtection)
 	api.Get("/health", s.handleHealth)

@@ -47,6 +47,10 @@ func (s *stubDeliveries) DeleteDeliveriesBefore(context.Context, time.Time) (int
 	return 0, nil
 }
 
+func (s *stubDeliveries) DeleteSpentForwards(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
 func newJob(url string) *callmeback.DeliveryJob {
 	return &callmeback.DeliveryJob{
 		DeliveryID:        "d1",

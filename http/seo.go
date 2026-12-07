@@ -70,7 +70,7 @@ func (s *Server) buildSite() (*site, error) {
 			st.other[l.code] = withHead(index, l.code, otherHead(l))
 		}
 	}
-	st.robots = fmt.Appendf(nil, "User-agent: *\nDisallow: /api/\nDisallow: /c/\nAllow: /\n\nSitemap: %s/sitemap.xml\n", s.PublicURL)
+	st.robots = fmt.Appendf(nil, "User-agent: *\nDisallow: /api/\nDisallow: /c/\nDisallow: /f/\nAllow: /\n\nSitemap: %s/sitemap.xml\n", s.PublicURL)
 	st.sitemap = s.sitemap()
 	var llms bytes.Buffer
 	if err := llmsTemplate.Execute(&llms, map[string]any{

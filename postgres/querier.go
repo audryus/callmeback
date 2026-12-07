@@ -13,11 +13,19 @@ type Querier interface {
 	// ClaimDeliveries holds up to @max_rows pending deliveries whose lease has
 	// ended, oldest first, but never more than @per_forward in flight for one
 	// forward: a URL that hangs can't take every worker. Reads what they send.
+	// A soft-deleted forward's queued deliveries are still sent: nothing new is
+	// queued for it (InsertCallback skips it), but what it already has drains.
 	ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams) ([]ClaimDeliveriesRow, error)
 	// CountEndpointsByUser counts the user's endpoints.
 	CountEndpointsByUser(ctx context.Context, userID string) (int64, error)
-	// CountForwardsByUser counts the user's forwards.
+	// CountForwardsByUser counts the user's live forwards: a soft-deleted one
+	// no longer counts against the free plan's limit.
 	CountForwardsByUser(ctx context.Context, userID string) (int64, error)
+	// CreateDelivery queues a request received at /f/{id} for delivery to the
+	// callback's URL. The request ID is the delivery ID (UUIDv7, made by the
+	// backend) and goes out as the idempotency key. Zero rows: the callback
+	// doesn't exist or was soft-deleted.
+	CreateDelivery(ctx context.Context, arg CreateDeliveryParams) (string, error)
 	// CreateEndpoint inserts an endpoint and returns its creation time.
 	CreateEndpoint(ctx context.Context, arg CreateEndpointParams) (time.Time, error)
 	// CreateForward inserts a forward and returns its creation time.
@@ -36,12 +44,17 @@ type Querier interface {
 	DeleteEndpoint(ctx context.Context, arg DeleteEndpointParams) (int64, error)
 	// DeleteExpiredSessions deletes the sessions that expired before a time.
 	DeleteExpiredSessions(ctx context.Context, expiresAt time.Time) (int64, error)
-	// DeleteForward deletes a user's forward and its deliveries. Zero rows: not
-	// the user's, or gone.
+	// DeleteForward soft-deletes a user's forward: nothing new is queued for it,
+	// what is queued is still sent, and the cleanup deletes it once spent. Zero
+	// rows: not the user's, gone, or already deleted.
 	DeleteForward(ctx context.Context, arg DeleteForwardParams) (int64, error)
 	// DeleteSession signs out: it deletes the session of a token, returning what
 	// Supabase needs to end its own.
 	DeleteSession(ctx context.Context, tokenHash []byte) (DeleteSessionRow, error)
+	// DeleteSpentForwards deletes the soft-deleted forwards that have nothing
+	// left to send or were deleted before @before, with their deliveries and
+	// attempts.
+	DeleteSpentForwards(ctx context.Context, before time.Time) (int64, error)
 	// FinishDelivery marks a delivery delivered or failed.
 	FinishDelivery(ctx context.Context, arg FinishDeliveryParams) error
 	// GetCallback reads one callback of an endpoint, whole.
@@ -49,21 +62,16 @@ type Querier interface {
 	// GetEndpoint reads an endpoint with how many callbacks it holds and when
 	// the last one arrived.
 	GetEndpoint(ctx context.Context, id string) (GetEndpointRow, error)
-	// GetForward reads one of a user's forwards.
+	// GetForward reads one of a user's forwards, soft-deleted or not.
 	GetForward(ctx context.Context, arg GetForwardParams) (CallmebackForward, error)
 	// GetSessionByTokenHash finds an unexpired session by its token's SHA-256
 	// hash.
 	GetSessionByTokenHash(ctx context.Context, arg GetSessionByTokenHashParams) (GetSessionByTokenHashRow, error)
 	// InsertAttempt stores one try at a delivery.
 	InsertAttempt(ctx context.Context, arg InsertAttemptParams) error
-	// InsertCallback stores a received request and queues a delivery of it to
-	// each forward of its endpoint (the outbox), with a copy of the request:
-	// deliveries outlive callbacks. One statement, so capture pays no extra
-	// round trip; an endpoint without forwards costs one index probe.
-	// Postgres 17 has no uuidv7(), so delivery IDs are v4.
+	// InsertCallback stores a request an endpoint received. Endpoints only
+	// capture and show: sending it on is the callback's own job (/f/{id}).
 	InsertCallback(ctx context.Context, arg InsertCallbackParams) error
-	// IsEndpointOwner tells whether the endpoint is the user's.
-	IsEndpointOwner(ctx context.Context, arg IsEndpointOwnerParams) (bool, error)
 	// ListAttemptsByForward reads the attempts of a forward's deliveries,
 	// oldest first.
 	ListAttemptsByForward(ctx context.Context, forwardID string) ([]ListAttemptsByForwardRow, error)
@@ -75,7 +83,8 @@ type Querier interface {
 	// ListEndpointsByUser reads a user's endpoints, newest first, like
 	// GetEndpoint.
 	ListEndpointsByUser(ctx context.Context, userID string) ([]ListEndpointsByUserRow, error)
-	// ListForwardsByUser reads a user's forwards, newest first.
+	// ListForwardsByUser reads a user's forwards, newest first, soft-deleted
+	// ones included until the cleanup removes them.
 	ListForwardsByUser(ctx context.Context, userID string) ([]CallmebackForward, error)
 	// LockClaims holds, until the transaction ends, the right to claim, so
 	// two workers can't both fill a forward's in-flight slots.

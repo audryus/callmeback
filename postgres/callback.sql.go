@@ -65,15 +65,8 @@ func (q *Queries) GetCallback(ctx context.Context, arg GetCallbackParams) (Callm
 }
 
 const insertCallback = `-- name: InsertCallback :exec
-WITH c AS (
-    INSERT INTO callmeback.callbacks (id, endpoint_id, method, path, query, headers, body, content_type, remote_addr, received_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-    RETURNING id, endpoint_id, method, path, query, headers, body, received_at
-)
-INSERT INTO callmeback.deliveries (id, forward_id, callback_id, method, path, query, headers, body, received_at)
-SELECT gen_random_uuid(), f.id, c.id, c.method, c.path, c.query, c.headers, c.body, c.received_at
-FROM c
-JOIN callmeback.forwards f ON f.endpoint_id = c.endpoint_id
+INSERT INTO callmeback.callbacks (id, endpoint_id, method, path, query, headers, body, content_type, remote_addr, received_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertCallbackParams struct {
@@ -89,11 +82,8 @@ type InsertCallbackParams struct {
 	ReceivedAt  time.Time
 }
 
-// InsertCallback stores a received request and queues a delivery of it to
-// each forward of its endpoint (the outbox), with a copy of the request:
-// deliveries outlive callbacks. One statement, so capture pays no extra
-// round trip; an endpoint without forwards costs one index probe.
-// Postgres 17 has no uuidv7(), so delivery IDs are v4.
+// InsertCallback stores a request an endpoint received. Endpoints only
+// capture and show: sending it on is the callback's own job (/f/{id}).
 func (q *Queries) InsertCallback(ctx context.Context, arg InsertCallbackParams) error {
 	_, err := q.db.Exec(ctx, insertCallback,
 		arg.ID,

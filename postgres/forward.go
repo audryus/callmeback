@@ -80,13 +80,6 @@ func (s *ForwardService) CreateForward(ctx context.Context, f *callmeback.Forwar
 		if err := q.LockUserForwards(ctx, f.UserID); err != nil {
 			return err
 		}
-		owner, err := q.IsEndpointOwner(ctx, IsEndpointOwnerParams{ID: f.EndpointID, UserID: f.UserID})
-		if err != nil {
-			return err
-		}
-		if !owner {
-			return callmeback.ErrEndpointNotFound
-		}
 		n, err := q.CountForwardsByUser(ctx, f.UserID)
 		if err != nil {
 			return err
@@ -102,7 +95,6 @@ func (s *ForwardService) CreateForward(ctx context.Context, f *callmeback.Forwar
 		f.CreatedAt, err = q.CreateForward(ctx, CreateForwardParams{
 			ID:                f.ID,
 			UserID:            f.UserID,
-			EndpointID:        f.EndpointID,
 			Name:              f.Name,
 			Url:               f.URL,
 			IdempotencyHeader: f.IdempotencyHeader,
@@ -114,8 +106,35 @@ func (s *ForwardService) CreateForward(ctx context.Context, f *callmeback.Forwar
 		return err
 	}
 	s.logger.InfoContext(ctx, "forward created",
-		slog.String("forward_id", f.ID), slog.String("user_id", f.UserID), slog.String("endpoint_id", f.EndpointID))
+		slog.String("forward_id", f.ID), slog.String("user_id", f.UserID))
 	return nil
+}
+
+// ReceiveCallback queues a request received at the callback's URL for
+// delivery to it, with a copy of the request. Its ID is the delivery's
+// (UUIDv7) and goes out as the idempotency key. A deleted or unknown
+// callback is ErrForwardNotFound: its URL stops working, while what it
+// already queued still drains.
+func (s *ForwardService) ReceiveCallback(ctx context.Context, id string, c *callmeback.Callback) error {
+	c.ID = uuid.NewV7().String()
+	headers, err := json.Marshal(c.Headers)
+	if err != nil {
+		return fmt.Errorf("marshal headers: %w", err)
+	}
+	_, err = New(s.db.Acquire(ctx)).CreateDelivery(ctx, CreateDeliveryParams{
+		ID:         c.ID,
+		ForwardID:  id,
+		Method:     c.Method,
+		Path:       c.Path,
+		Query:      c.Query,
+		Headers:    headers,
+		Body:       c.Body,
+		ReceivedAt: c.ReceivedAt,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return callmeback.ErrForwardNotFound
+	}
+	return err
 }
 
 // FindForwardsByUser returns the user's forwards, newest first.
@@ -152,16 +171,18 @@ func (s *ForwardService) forward(row CallmebackForward) (*callmeback.Forward, er
 	return &callmeback.Forward{
 		ID:                row.ID,
 		UserID:            row.UserID,
-		EndpointID:        row.EndpointID,
 		Name:              row.Name,
 		URL:               row.Url,
 		IdempotencyHeader: row.IdempotencyHeader,
 		Headers:           headers,
 		CreatedAt:         row.CreatedAt,
+		DeletedAt:         row.DeletedAt,
 	}, nil
 }
 
-// DeleteForward deletes one of the user's forwards and its deliveries.
+// DeleteForward soft-deletes one of the user's forwards: nothing new is
+// queued for it, what is queued is still sent, and its history stays
+// readable until the outbox is empty or DeletedForwardRetention passes.
 func (s *ForwardService) DeleteForward(ctx context.Context, id, userID string) error {
 	n, err := New(s.db.Acquire(ctx)).DeleteForward(ctx, DeleteForwardParams{ID: id, UserID: userID})
 	if err != nil {
@@ -323,4 +344,11 @@ func (s *ForwardService) FinishDelivery(ctx context.Context, id string, delivere
 // their attempts, and returns how many.
 func (s *ForwardService) DeleteDeliveriesBefore(ctx context.Context, before time.Time) (int64, error) {
 	return New(s.db.Acquire(ctx)).DeleteDeliveriesBefore(ctx, before)
+}
+
+// DeleteSpentForwards deletes the soft-deleted forwards that have nothing
+// left to send or were deleted before before, with their deliveries and
+// attempts, and returns how many.
+func (s *ForwardService) DeleteSpentForwards(ctx context.Context, before time.Time) (int64, error) {
+	return New(s.db.Acquire(ctx)).DeleteSpentForwards(ctx, before)
 }
