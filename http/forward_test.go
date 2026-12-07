@@ -166,7 +166,9 @@ func TestABrowserCannotReportANonsenseAttempt(t *testing.T) {
 	ts := newTestServer(stubDB{})
 	owner := ts.signIn(t, "ana@example.com")
 	path := "/api/deliveries/00000000-0000-4000-8000-000000000000/attempts"
-	for _, body := range []string{`{"status_code":42}`, `{"status_code":200,"duration_ms":-1}`, `{"status_code":200,"duration_ms":3600000}`, `nope`} {
+	for _, body := range []string{`{"status_code":42}`, `{"status_code":200,"duration_ms":-1}`, `{"status_code":200,"duration_ms":3600000}`,
+		// 2^58 + 1000 ms wraps to one second once multiplied into nanoseconds.
+		`{"status_code":200,"duration_ms":288230376151712744}`, `nope`} {
 		if resp := ts.do(t, request("POST", path, body, owner)); resp.StatusCode != 400 {
 			t.Errorf("%s: %d %s, want 400", body, resp.StatusCode, resp.body)
 		}

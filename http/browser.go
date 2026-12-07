@@ -82,11 +82,12 @@ func (s *Server) handleBrowserAttempt(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return callmeback.ErrInvalidRequest
 	}
-	duration := time.Duration(body.DurationMs) * time.Millisecond
+	// Bounded in milliseconds: converted first, a huge value would wrap.
 	if (body.StatusCode != 0 && (body.StatusCode < 100 || body.StatusCode > 599)) ||
-		duration < 0 || duration > maxAttemptDuration || !utf8.ValidString(body.Error) {
+		body.DurationMs < 0 || body.DurationMs > maxAttemptDuration.Milliseconds() || !utf8.ValidString(body.Error) {
 		return callmeback.ErrInvalidRequest
 	}
+	duration := time.Duration(body.DurationMs) * time.Millisecond
 	a := &callmeback.Attempt{
 		DeliveryID:   id,
 		StartedAt:    time.Now().Add(-duration),
