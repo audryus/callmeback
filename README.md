@@ -126,4 +126,6 @@ Routes under `/api` are the JSON API (auth, endpoints, callbacks, forwards). The
 
 ## License
 
-[AGPL-3.0-only](LICENSE)
+Copyright (C) 2025-2026 Audryus
+
+callmeback is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3 only ([AGPL-3.0-only](LICENSE)).
