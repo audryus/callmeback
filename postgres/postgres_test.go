@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"runtime"
 	"sync"
 	"testing"
 	"uuid"
@@ -80,7 +81,11 @@ func (tx *stubTx) Commit(context.Context) error {
 	return tx.commitErr
 }
 
+// Rollback after Commit does nothing, as in pgx.
 func (tx *stubTx) Rollback(context.Context) error {
+	if tx.committed {
+		return pgx.ErrTxClosed
+	}
 	tx.rolledBack = true
 	return nil
 }
@@ -114,6 +119,28 @@ func TestFailedWorkIsRolledBack(t *testing.T) {
 	err := NewTxManager(stubDatabase{tx: tx}).Within(t.Context(), func(context.Context) error { return cause })
 	if !errors.Is(err, cause) || tx.committed || !tx.rolledBack {
 		t.Errorf("err = %v, tx = %+v", err, tx)
+	}
+}
+
+// A panic, or t.Fatal in a test (runtime.Goexit), must not leave the
+// transaction open: its connection would never go back to the pool, and
+// closing the pool would wait for it forever.
+func TestWorkThatPanicsOrExitsIsRolledBack(t *testing.T) {
+	for name, stop := range map[string]func(){"panic": func() { panic("boom") }, "goexit": runtime.Goexit} {
+		tx := &stubTx{}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer func() { _ = recover() }()
+			_ = NewTxManager(stubDatabase{tx: tx}).Within(t.Context(), func(context.Context) error {
+				stop()
+				return nil
+			})
+		}()
+		<-done
+		if !tx.rolledBack || tx.committed {
+			t.Errorf("%s: tx = %+v, want rolled back", name, tx)
+		}
 	}
 }
 

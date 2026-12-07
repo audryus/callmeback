@@ -145,10 +145,7 @@ func (w *Worker) Run(ctx context.Context) {
 		free := cap(slots) - len(slots)
 		claimed := 0
 		if free > 0 {
-			jobs, err := w.deliveries.ClaimDeliveries(ctx, free, perForward, lease)
-			if err != nil && ctx.Err() == nil {
-				w.logger.Error("cannot claim deliveries", slog.Any("error", err))
-			}
+			jobs := w.claim(ctx, free)
 			claimed = len(jobs)
 			for _, job := range jobs {
 				slots <- struct{}{}
@@ -169,9 +166,31 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
+// claim takes up to n pending deliveries; none if it fails or panics.
+func (w *Worker) claim(ctx context.Context, n int) []*callmeback.DeliveryJob {
+	defer callmeback.Recover(w.logger, "claim deliveries")
+	jobs, err := w.deliveries.ClaimDeliveries(ctx, n, perForward, lease)
+	if err != nil && ctx.Err() == nil {
+		w.logger.Error("cannot claim deliveries", slog.Any("error", err))
+	}
+	return jobs
+}
+
+// internalError is the attempt error the owner sees when sending panicked:
+// the reason and stack are in the log, not shown to them.
+const internalError = "internal error: callmeback could not send this request"
+
 // deliver sends one delivery through the retry pipeline and marks it
-// delivered (a 2xx answer) or failed.
+// delivered (a 2xx answer) or failed. A panic fails it at once (failPanicked):
+// the same bug would hit it again on every claim.
 func (w *Worker) deliver(ctx context.Context, job *callmeback.DeliveryJob) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger := w.logger.With(slog.String("delivery_id", job.DeliveryID), slog.String("callback_id", job.Callback.ID))
+			callmeback.LogPanic(logger, "delivery", r)
+			w.failPanicked(ctx, job, logger)
+		}
+	}()
 	send := rhttp.NewRetryMiddleware(retryPolicy(ctx, w.MaxAttempts))(w.attempt(ctx, job))
 	resp, err := send(rhttp.Request{Now: time.Now().UnixNano()})
 	if ctx.Err() != nil {
@@ -184,6 +203,23 @@ func (w *Worker) deliver(ctx context.Context, job *callmeback.DeliveryJob) {
 	}
 	w.logger.Info("delivery finished", slog.String("delivery_id", job.DeliveryID),
 		slog.String("callback_id", job.Callback.ID), slog.Bool("delivered", delivered))
+}
+
+// failPanicked records an attempt saying what the owner may know and marks
+// the delivery failed. It recovers too: the bug may be in recording or
+// finishing, and a second panic must not stop the server. Shutting down,
+// the delivery stays pending.
+func (w *Worker) failPanicked(ctx context.Context, job *callmeback.DeliveryJob, logger *slog.Logger) {
+	defer callmeback.Recover(logger, "fail panicked delivery")
+	a := callmeback.Attempt{DeliveryID: job.DeliveryID, StartedAt: time.Now(), Error: internalError}
+	if err := w.deliveries.RecordAttempt(ctx, &a); err != nil {
+		logger.Error("cannot record attempt", slog.Any("error", err))
+	}
+	if err := w.deliveries.FinishDelivery(ctx, job.DeliveryID, false); err != nil {
+		logger.Error("cannot finish delivery", slog.Any("error", err))
+		return
+	}
+	logger.Info("delivery failed after a panic")
 }
 
 // attempt returns the pipeline's handler for job: each call sends the

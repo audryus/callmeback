@@ -29,18 +29,20 @@ func NewTxManager(db callmeback.Database) callmeback.TxManager {
 }
 
 // Within runs fn in a transaction stored in fn's ctx (see DB.Acquire),
-// committing it if fn returns nil and rolling it back otherwise.
+// committing it if fn returns nil and rolling it back otherwise: also when
+// fn panics or exits its goroutine (t.Fatal), so the connection always goes
+// back to the pool.
 func (m *txManager) Within(ctx context.Context, fn func(ctx context.Context) error) error {
 	tx, err := m.db.BeginTx(ctx)
 	if err != nil {
 		return err
 	}
+	// After Commit this does nothing. fn's error is the one worth
+	// returning; a failed rollback closes the connection anyway.
+	defer func() { _ = tx.Rollback(ctx) }()
 	ctx = context.WithValue(ctx, callmeback.TxKey{}, tx)
 
 	if err := fn(ctx); err != nil {
-		// fn's error is the one worth returning; a failed rollback ends
-		// the transaction anyway when the connection is released.
-		_ = tx.Rollback(ctx)
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
