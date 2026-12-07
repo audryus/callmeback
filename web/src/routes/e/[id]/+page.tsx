@@ -69,7 +69,7 @@ export default function Inspector() {
         <div className="container app-nav-inner">
           <Link to="/" className="brand" aria-label={m.brand_home()}>
             <Logo width={26} height={26} aria-hidden="true" />
-            callmeback
+            <span>callmeback</span>
           </Link>
           <div className="nav-end app-nav-actions">
             <LanguageSwitch />

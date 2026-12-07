@@ -43,7 +43,7 @@ export default function AppLayout() {
         <div className="container app-nav-inner">
           <Link to="/app" className="brand" aria-label={m.your_endpoint()}>
             <Logo width={26} height={26} aria-hidden="true" />
-            callmeback
+            <span>callmeback</span>
           </Link>
           <span className="app-user muted" title={user.email}>
             {user.email}

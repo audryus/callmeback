@@ -393,12 +393,16 @@ html {
   }
 }
 
-/* The GitHub link in the top bars (RepoLink). Phones have no room for it. */
+/* The GitHub link in the top bars (RepoLink). */
 .repo-link {
   padding: 0 10px;
 }
+/* Phones: the top bars have no room for the GitHub link or the wordmark (the
+   logo stays, and the link keeps its aria-label). */
 @media (max-width: 480px) {
-  .repo-link {
+  .repo-link,
+  .nav .brand span,
+  .app-nav .brand span {
     display: none;
   }
 }
