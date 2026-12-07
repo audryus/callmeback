@@ -1,14 +1,4 @@
-bin/
-web/node_modules/
-web/dist/
-web/test-results/
-web/playwright-report/
-.env
-.git
-.gitignore
-*.local
-tmp/
-coverage.out
-.DS_Store
-.idea/
-.vscode/
+# The image only needs the binary (build/Dockerfile copies bin/callmeback);
+# keep everything else (.env above all) out of the build context.
+*
+!bin/callmeback

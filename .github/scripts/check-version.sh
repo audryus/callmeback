@@ -34,8 +34,9 @@ version=$(sed -n 's/^version: *//p' "$file" | tr -d "\"' ")
 echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail "$file has an invalid version: '$version'."
 
 # Listed once, and a failure stops here: an empty list would skip both checks.
-tags=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##') ||
-	fail "Could not list the tags on origin."
+# Not piped: sh has no pipefail, and sed would hide git's failure.
+refs=$(git ls-remote --tags --refs origin 'v*') || fail "Could not list the tags on origin."
+tags=$(echo "$refs" | sed 's#.*refs/tags/##')
 
 if echo "$tags" | grep -qxF "$version"; then
 	fail "Tag $version already exists. $hint"
