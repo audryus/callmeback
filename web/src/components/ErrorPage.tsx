@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { isRouteErrorResponse, useRouteError } from 'react-router'
 import { Logo } from './BrandIcons'
 import { LanguageSwitch } from './LanguageSwitch'
@@ -10,7 +11,10 @@ import '../routes/app/app.css'
 export function ErrorPage() {
   const error = useRouteError()
   const notFound = isRouteErrorResponse(error) && error.status === 404
-  if (!notFound) console.error(error)
+  // Logged once per error, after render: rendering must have no side effects.
+  useEffect(() => {
+    if (!notFound) console.error(error)
+  }, [error, notFound])
 
   return (
     <main className="signin">
