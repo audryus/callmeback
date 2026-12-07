@@ -82,25 +82,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # Throwaway database for this run only.
+    # Throwaway database for this run only. The role must not be named
+    # callmeback: with search_path "$user", public, the callmeback schema that
+    # migration 1 creates would hide goose's version table in public, and the
+    # next goose run would apply migration 1 again.
     services:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: callmeback
-          POSTGRES_PASSWORD: callmeback
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: callmeback
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U callmeback"
+          --health-cmd "pg_isready -U postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
 
     env:
-      CALLMEBACK_DATABASE_URL: postgres://callmeback:callmeback@localhost:5432/callmeback?sslmode=disable
-      CALLMEBACK_TEST_DATABASE_URL: postgres://callmeback:callmeback@localhost:5432/callmeback?sslmode=disable
+      CALLMEBACK_DATABASE_URL: postgres://postgres:postgres@localhost:5432/callmeback?sslmode=disable
+      CALLMEBACK_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/callmeback?sslmode=disable
 
     steps:
       - uses: actions/checkout@v7
