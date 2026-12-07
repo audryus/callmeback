@@ -14,8 +14,11 @@ import (
 
 // MigrationTable is goose's version table. The database is shared with
 // other apps, whose goose tables have the default name; make migrate-*
-// passes the same name to the goose CLI.
-const MigrationTable = "callmeback_goose_db_version"
+// passes the same name to the goose CLI. It names its schema: unqualified,
+// goose looks in current_schema(), which for a role named callmeback becomes
+// the callmeback schema once migration 1 creates it, so the table in public
+// would be missed and migration 1 applied again.
+const MigrationTable = "public.callmeback_goose_db_version"
 
 // migrations are the goose migrations of postgres/migration, built into the
 // binary so it can migrate its database with nothing else at hand.
