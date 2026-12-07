@@ -1,0 +1,253 @@
+# Pull request: unit tests, integration tests on a throwaway Postgres, the
+# Playwright e2e suite, a vulnerability check and "version is new"; when all
+# of them pass, OpenCodeReview reviews the PR.
+# Push to trunk: unit tests and build only, then tag the lazyver version and
+# start the Release workflow on that tag (binary, Docker image, GitHub release).
+name: CI
+
+on:
+  pull_request:
+    branches: [trunk]
+  push:
+    branches: [trunk]
+
+permissions:
+  contents: read
+
+concurrency:
+  # PRs: a new push cancels the previous run. Trunk: one run per commit, so
+  # no version is ever skipped.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unit:
+    name: Unit tests & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: go.mod is tidy
+        run: go mod tidy -diff
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::Run gofmt on: $unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Frontend lint
+        run: npm run lint
+        working-directory: web
+
+      - name: Frontend build
+        run: npm run build
+        working-directory: web
+
+      # http, root and forward packages run against stubs; postgres needs a
+      # database and runs in the integration job.
+      - name: Unit tests (race detector)
+        run: go test -race -count=1 . ./http/... ./forward/...
+
+      - name: Build binary (linux/arm64)
+        run: make build-go
+        env:
+          GOOS: linux
+          GOARCH: arm64
+
+  integration:
+    name: Integration tests & coverage
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Throwaway database for this run only.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: callmeback
+          POSTGRES_PASSWORD: callmeback
+          POSTGRES_DB: callmeback
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U callmeback"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      CALLMEBACK_DATABASE_URL: postgres://callmeback:callmeback@localhost:5432/callmeback?sslmode=disable
+      CALLMEBACK_TEST_DATABASE_URL: postgres://callmeback:callmeback@localhost:5432/callmeback?sslmode=disable
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Migrate
+        run: |
+          # go run compiles the binary, which embeds web/dist; an empty dist is
+          # enough because migrations don't serve the frontend.
+          mkdir -p web/dist && touch web/dist/.gitkeep
+          make migrate
+
+      - name: Test with race detector
+        run: go test -race -count=1 ./postgres/...
+
+  e2e:
+    name: Playwright e2e
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+        working-directory: web
+      # Both projects (desktop, Pixel 7) run on Chromium.
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
+
+  vulncheck:
+    name: Vulnerabilities
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  version:
+    name: Version is new
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sh .github/scripts/check-version.sh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+
+  # Runs only once everything above passed, so no LLM quota is spent on a PR
+  # that is broken anyway. Plain pull_request (not pull_request_target): PRs
+  # come from this repo's own branches, and PRs from forks get no secrets, so
+  # their code never runs next to the LLM token or a write token.
+  review:
+    name: OpenCodeReview
+    needs: [unit, integration, e2e, vulncheck, version]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    # Hard stop for the whole review; the action's own timeouts are per file.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Pinned to the v1.14.7 commit: this action receives the LLM token and
+      # can write to the PR.
+      - uses: alibaba/open-code-review@c445fb4e377d7ece749468c0c80870deb60fe473 # v1.14.7
+        with:
+          llm_url: ${{ secrets.OCR_LLM_URL }}
+          llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
+          llm_model: ${{ vars.OCR_LLM_MODEL }}
+          llm_use_anthropic: ${{ vars.OCR_LLM_USE_ANTHROPIC }}
+          ocr_version: 1.14.7
+          # Bound the run: review_task_timeout is per file/task (default 15 min),
+          # so a large PR could otherwise run for hours.
+          review_task_timeout: '4'
+          llm_timeout: '120'
+          effort: low
+          max_tokens_budget: '400000'
+          # Show progress in the log instead of 15 silent minutes.
+          stream_progress: 'true'
+
+  tag:
+    name: Tag release
+    needs: unit
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push the tag
+      actions: write # start the Release workflow on it
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: tag
+        name: Create tag from .lazyver.yaml
+        run: |
+          version=$(sed -n 's/^version: *//p' .lazyver.yaml | tr -d "\"' ")
+          if ! echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error file=.lazyver.yaml::invalid version '$version'"
+            exit 1
+          fi
+          echo "tag=$version" >> "$GITHUB_OUTPUT"
+
+          # The tag already on this commit is a re-run: nothing to do.
+          tagged=$(git ls-remote origin "refs/tags/$version^{}" | cut -f1)
+          if [ "$tagged" = "$GITHUB_SHA" ]; then
+            echo "Tag $version is already on this commit, nothing to release."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Otherwise the same checks as the PR's: the tag must not exist and
+          # the version must be higher than the latest tag, so a direct push
+          # to trunk can't release an old version.
+          sh .github/scripts/check-version.sh
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$version" -m "Release $version"
+          git push origin "refs/tags/$version"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          echo "Tagged **$version**" >> "$GITHUB_STEP_SUMMARY"
+
+      # A tag pushed with GITHUB_TOKEN does not trigger `on: push: tags`, but
+      # GITHUB_TOKEN may dispatch a workflow: this runs Release on the tag ref,
+      # as its own run. (Tags pushed by hand trigger Release directly.)
+      - name: Start Release on the tag
+        if: steps.tag.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          echo "Release started on **$TAG**: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/release.yml" >> "$GITHUB_STEP_SUMMARY"

@@ -12,9 +12,9 @@ import (
 // forwardResponse is a forward. Its fixed headers are secrets: only their
 // names go back, never their values.
 type forwardResponse struct {
-	ID                string    `json:"id"`
-	Name              string    `json:"name"`
-	URL               string    `json:"url"`
+	ID                string     `json:"id"`
+	Name              string     `json:"name"`
+	URL               string     `json:"url"`
 	IdempotencyHeader string     `json:"idempotency_header"`
 	HeaderNames       []string   `json:"header_names"`
 	CreatedAt         time.Time  `json:"created_at"`

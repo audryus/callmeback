@@ -1,0 +1,117 @@
+# Builds the binary for a version tag, pushes the Docker image and creates the
+# GitHub release. Always runs on the tag itself:
+#   - CI tags trunk and dispatches this workflow on the new tag,
+#   - a v* tag pushed by hand triggers it,
+#   - to re-release, "Run workflow" and pick the tag under "Use workflow from".
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+  IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/callmeback
+
+jobs:
+  release:
+    name: Build, push & publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: meta
+        name: Tag matches .lazyver.yaml
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::Release must run on a tag, not on $GITHUB_REF_TYPE '$TAG'. Pick the tag under 'Use workflow from'."
+            exit 1
+          fi
+          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$TAG' is not a vMAJOR.MINOR.PATCH tag"
+            exit 1
+          fi
+          file=$(sed -n 's/^version: *//p' .lazyver.yaml | tr -d "\"' ")
+          if [ "$file" != "$TAG" ]; then
+            echo "::error file=.lazyver.yaml::tag is $TAG but .lazyver.yaml says $file"
+            exit 1
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+          # :latest moves only to the newest release, so re-releasing an old
+          # tag never moves it backwards.
+          latest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1)
+          tags="$IMAGE:$TAG"
+          if [ "$latest" = "$TAG" ]; then
+            tags="$tags,$IMAGE:latest"
+          else
+            echo "::notice::$TAG is not the newest tag ($latest): :latest is left alone."
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "created=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+        working-directory: web
+
+      # Compiling on the runner is much faster than compiling inside Docker;
+      # build/Dockerfile only copies this binary. arm64: the production host.
+      - name: Build frontend + binary (linux/arm64)
+        run: make build
+        env:
+          GOOS: linux
+          GOARCH: arm64
+
+      # Third-party actions pinned to a commit: this job holds the Docker Hub
+      # token.
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Build & push image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: build/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=callmeback
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.TAG }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.revision }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
+          fi
+          echo "Released **$TAG**: \`$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"
