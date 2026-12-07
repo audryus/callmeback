@@ -3,7 +3,16 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 // The preview server has no backend: these tests answer /api themselves, as
 // the Go server would.
 
-const user = { id: 'u1', email: 'ada@example.com' }
+const limits = {
+  endpoints_per_user: 1,
+  callbacks_per_user: 1,
+  requests_per_endpoint: 10,
+  request_retention: 7200,
+  delivery_attempts: 3,
+  delivery_retention: 86400,
+  deleted_callback_retention: 86400,
+}
+const user = { id: 'u1', email: 'ada@example.com', self_hosted: false, limits }
 const endpoint = {
   id: '6f1c2f0e-8a4b-4c39-9d2e-0b7a5e1f3c21',
   name: 'Stripe staging',
@@ -12,6 +21,7 @@ const endpoint = {
   callback_count: 0,
   last_callback_at: null,
   owner: true,
+  keep: 10,
 }
 const forward = {
   id: '2b9d6f4e-1c3a-4e5f-8a7b-9c0d1e2f3a4b',
@@ -21,6 +31,7 @@ const forward = {
   header_names: ['Authorization'],
   created_at: new Date().toISOString(),
   deleted_at: null,
+  via_browser: false,
 }
 const attempt = (status_code: number, error = '', body = '') => ({
   started_at: new Date().toISOString(),
@@ -95,7 +106,7 @@ test('a free user creates one callback; its header values are sent once and neve
   await page.getByRole('button', { name: 'Add header' }).click()
   await page.getByRole('button', { name: 'Create callback' }).click()
 
-  await expect(page.getByRole('alert')).toHaveText('The URL must be a public http or https address.')
+  await expect(page.getByRole('alert')).toHaveText('The URL must be a public http or https address, or localhost.')
   await page.getByLabel('Your URL').fill(forward.url)
   await page.getByRole('button', { name: 'Create callback' }).click()
 
@@ -172,4 +183,58 @@ test('a deleted callback is read-only', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Delete callback' })).toHaveCount(0)
   await expect(page.getByRole('status')).toContainText('This callback was deleted')
   await expect(page.getByRole('list', { name: 'Deliveries' })).toBeVisible()
+})
+
+test('a localhost callback is sent by the open app, and the page says so', async ({ page }) => {
+  const local = { ...forward, url: 'http://localhost:3999/hooks', via_browser: true }
+  await signedIn(page)
+  await page.route(`**/api/forwards/${local.id}`, (r) => json(r, { forward: local, deliveries: [] }))
+  let claimed = false
+  await page.route('**/api/deliveries/claim', (r) => {
+    const deliveries = claimed
+      ? []
+      : [
+          {
+            id: 'd9',
+            method: 'POST',
+            url: 'http://localhost:3999/hooks/orders?x=1',
+            headers: [
+              ['Content-Type', 'application/json'],
+              ['Idempotency-Key', 'cb1'],
+            ],
+            body: btoa('{"ok":true}'),
+          },
+        ]
+    claimed = true
+    return json(r, { deliveries })
+  })
+  // The developer's server, answering CORS as the page asks it to.
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }
+  let received: { method: string; body: string | null; key: string | undefined } | undefined
+  await page.route('http://localhost:3999/**', (r) => {
+    const req = r.request()
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors })
+    received = { method: req.method(), body: req.postData(), key: req.headers()['idempotency-key'] }
+    return r.fulfill({ status: 201, headers: cors, body: 'created' })
+  })
+  let report: unknown
+  await page.route('**/api/deliveries/d9/attempts', (r) => {
+    report = r.request().postDataJSON()
+    return json(r, { status: 'delivered' })
+  })
+
+  await page.goto(`/app/callbacks/${local.id}`)
+
+  await expect(page.getByRole('heading', { name: /Delivered to your machine by your browser/ })).toBeVisible()
+  await expect(page.getByText('Access-Control-Allow-Origin:')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: '1 request sent to localhost' })).toBeVisible()
+  expect(received).toEqual({ method: 'POST', body: '{"ok":true}', key: 'cb1' })
+  expect(report).toMatchObject({ status_code: 201, error: '', response_body: 'created' })
+})
+
+test('creating a callback tells that it may point at localhost', async ({ page }) => {
+  await signedIn(page)
+  await page.route('**/api/forwards', (r) => json(r, { forwards: [] }))
+  await page.goto('/app/callbacks')
+  await expect(page.getByRole('heading', { name: 'Testing on your machine? Point it at localhost.' })).toBeVisible()
 })

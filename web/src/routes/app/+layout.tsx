@@ -1,9 +1,10 @@
 import { Link, NavLink, Outlet, redirect, useLoaderData, useNavigate, type LoaderFunctionArgs } from 'react-router'
-import { Inbox, LogOut, Send } from 'lucide-react'
+import { Inbox, Laptop, LogOut, Send } from 'lucide-react'
 import { Logo } from '../../components/BrandIcons'
 import { LanguageSwitch } from '../../components/LanguageSwitch'
 import { api, ApiError, type User } from '../../lib/api'
-import { m } from '../../lib/i18n'
+import { useBrowserDelivery } from '../../lib/browserDelivery'
+import { getLocale, m } from '../../lib/i18n'
 import './app.css'
 
 // load guards every page under /app: without a session it goes to sign-in,
@@ -24,6 +25,8 @@ export async function load({ request }: LoaderFunctionArgs) {
 export default function AppLayout() {
   const user = useLoaderData<User>()
   const navigate = useNavigate()
+  // Localhost callbacks are sent by this tab while it's open.
+  const sent = useBrowserDelivery()
 
   async function signOut() {
     await api('POST', '/api/auth/signout').catch(() => {})
@@ -41,11 +44,22 @@ export default function AppLayout() {
           <span className="app-user muted" title={user.email}>
             {user.email}
           </span>
+          {sent > 0 && (
+            <span className="local-sending" role="status">
+              <Laptop size={14} aria-hidden="true" />
+              {new Intl.PluralRules(getLocale()).select(sent) === 'one'
+                ? m.browser_sent_one({ count: sent })
+                : m.browser_sent_other({ count: sent })}
+            </span>
+          )}
           <LanguageSwitch />
-          <button type="button" className="btn btn-ghost" onClick={signOut}>
-            <LogOut size={16} aria-hidden="true" />
-            {m.sign_out()}
-          </button>
+          {/* A self-hosted server has no sign-in, so nothing to sign out of. */}
+          {!user.self_hosted && (
+            <button type="button" className="btn btn-ghost" onClick={signOut}>
+              <LogOut size={16} aria-hidden="true" />
+              {m.sign_out()}
+            </button>
+          )}
         </div>
       </header>
       <div className="container app-shell">
@@ -60,7 +74,7 @@ export default function AppLayout() {
           </NavLink>
         </nav>
         <main className="app-main">
-          <Outlet />
+          <Outlet context={user} />
         </main>
       </div>
     </>

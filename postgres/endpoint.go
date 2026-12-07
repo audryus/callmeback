@@ -17,15 +17,19 @@ var _ callmeback.EndpointService = (*EndpointService)(nil)
 type EndpointService struct {
 	db     *DB
 	logger *slog.Logger
+
+	// MaxPerUser is how many endpoints a user may have
+	// (Limits.EndpointsPerUser), MaxEndpointsPerUser by default.
+	MaxPerUser int
 }
 
 // NewEndpointService returns an EndpointService on db.
 func NewEndpointService(db *DB, logger *slog.Logger) *EndpointService {
-	return &EndpointService{db: db, logger: logger.With("component", "endpoint_service")}
+	return &EndpointService{db: db, logger: logger.With("component", "endpoint_service"), MaxPerUser: callmeback.MaxEndpointsPerUser}
 }
 
 // CreateEndpoint stores e with a new random ID: a UUIDv4, as the ID is the
-// only secret of its URL. It refuses one past MaxEndpointsPerUser.
+// only secret of its URL. It refuses one past MaxPerUser.
 func (s *EndpointService) CreateEndpoint(ctx context.Context, e *callmeback.Endpoint) error {
 	err := NewTxManager(s.db).Within(ctx, func(ctx context.Context) error {
 		q := New(s.db.Acquire(ctx))
@@ -36,7 +40,7 @@ func (s *EndpointService) CreateEndpoint(ctx context.Context, e *callmeback.Endp
 		if err != nil {
 			return err
 		}
-		if n >= callmeback.MaxEndpointsPerUser {
+		if n >= int64(s.MaxPerUser) {
 			return callmeback.ErrEndpointLimit
 		}
 		e.ID = uuid.NewV4().String()

@@ -45,3 +45,24 @@
 - **Endpoints and callbacks are independent (user: "don't mix those features")**: migration 00003 drops `forwards.endpoint_id`'s FK. Deleting an endpoint deletes only what arrived (its captured callbacks); the callback and its queued deliveries survive. A callback can outlive its endpoint and still drains. Rejected: endpoint delete soft-deleting its callbacks (mixes the features), refusing while a callback exists, keeping the hard cascade.
 - **The 24 h is a maximum, not a promise**: the row goes as soon as nothing is pending, so the deleted callback usually disappears on the next cleanup tick.
 - **A callback receives on its own URL (00004)** (user, twice: "one thing have no relation to another", "i create a callback, another endpoint another url (lets call /f/[uuid])"): `ANY /f/{id}` queues the outbox row directly (`CreateDelivery`), `forwards.endpoint_id` is dropped, and the create form no longer selects an endpoint. Endpoint = receive/show (10 kept), callback = receive/forward (3 attempts, 24 h, soft delete); the free plan has one of each. Rejected: keeping the callback attached to an endpoint.
+
+## 2026-12-07: self-hosted edition, license
+
+- **One repo, one binary, mode chosen by config (option A, user chose it)**: cloud = Supabase sign-in + plan limits; self-hosted = no login, the operator runs it on their own infra. Rejected: Go build tags (two builds, silent breakage, no real secrecy), two repos (two release cycles; revisit only if the cloud gains private code such as billing).
+- **Self-hosted has no login (user's choice)**: every request acts as one fixed user. Rejected: local password, SMTP email codes, generic OIDC.
+- **License MIT → AGPL-3.0-only**, so a hosted fork must publish its changes. External contributions will need a CLA (or similar) for the cloud to stay relicensable.
+- **Self-hosted is `CALLMEBACK_MODE=selfhosted`; `cloud` is the default** so the running deploy needs no change. Switch point: `Server.LocalUser` in `authenticate` (option 1, user chose it). Rejected: a root `Authenticator` interface (moves working cookie/refresh code for one `if`).
+- **Every plan limit is an env value (user's choice), defaulting to today's constants**: `Config.Limits`, env names use the UI's words (requests, callbacks), not the code's. `CALLMEBACK_DELIVERY_ATTEMPTS` capped at 5: more could outlast the worker's 2-minute lease and send twice. Body size (1 MiB) stays fixed: a DB CHECK enforces it.
+- **`build/compose.local.yml`** for self-hosters: Postgres 17 + a `migrate` one-shot + the server, `audryus/callmeback:latest`.
+- **App texts read the limits from `/api/auth/me`** (`limits`), as a "label: value" line so no noun needs plural forms in three languages; durations via `Intl.NumberFormat` units. Landing copy stays static cloud marketing (self-hosted has no landing).
+- **Self-hosted has no landing page or crawler files**: `/`, `/pt-BR/`, `/de/` redirect to the app; robots/sitemap/llms answer 404.
+- **`CALLMEBACK_ALLOW_PRIVATE_TARGETS`** (default false, refused in cloud mode): drops the SSRF guard so a self-hosted callback can reach localhost/LAN; compose sets it true plus `host.docker.internal`. Cloud delivery to a developer's machine: decided 2026-12-07, see browser delivery below.
+
+## 2026-12-07: browser delivery to localhost (cloud)
+
+- **Decided:** a callback whose URL is loopback (localhost, *.localhost, 127.x, ::1) is sent by its owner's open callmeback tab: the server queues it (`forwards.via_browser`), the tab claims, fetches, and reports each attempt; the server builds the request (`forward.NewRequest`) and decides retries (`AttemptOutcome`). Why: devs testing a webhook handler locally often can't open a tunnel or install a CLI; the open browser can reach their localhost. Marketed as a feature: landing section, FAQ, promo on the callbacks page, requirements panel on the callback page.
+- **Only loopback**, not 192.168.x/10.x: an https page can't fetch plain-http LAN addresses (mixed content). Self-hosted with `ALLOW_PRIVATE_TARGETS` sends everything itself.
+- **Security rule changed:** fixed header values used to never leave the server; for a localhost callback they go to the owner's browser, which sends them. The panel says to use development keys.
+- **Rejected:** a CLI relay (devs often can't install one), a tunnel (same), `mode: 'no-cors'` (can't send custom headers or read the answer).
+- **Known limits:** the dev's server must answer CORS; Chrome may ask for local-network permission; requests wait while no tab is open (until retention); the app polls the claim endpoint every 2 s while open.
+

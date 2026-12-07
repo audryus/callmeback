@@ -255,6 +255,15 @@ type memForwards struct {
 	mu       sync.Mutex
 	byID     map[string]*callmeback.Forward
 	received []*callmeback.Callback // requests received on /f/
+	queued   []browserJob           // what localhost callbacks still send
+	attempts []*callmeback.Attempt  // attempts browsers reported
+}
+
+// browserJob is a queued delivery of a localhost callback.
+type browserJob struct {
+	userID string
+	job    *callmeback.DeliveryJob
+	tries  int
 }
 
 func (m *memForwards) CreateForward(_ context.Context, f *callmeback.Forward) error {
@@ -277,7 +286,44 @@ func (m *memForwards) ReceiveCallback(_ context.Context, id string, c *callmebac
 	c.ID = uuid.NewV7().String()
 	copy := *c
 	m.received = append(m.received, &copy)
+	if f.ViaBrowser {
+		m.queued = append(m.queued, browserJob{userID: f.UserID, job: &callmeback.DeliveryJob{
+			DeliveryID: uuid.NewV7().String(), URL: f.URL, IdempotencyHeader: f.IdempotencyHeader,
+			Headers: f.Headers, Callback: &copy,
+		}})
+	}
 	return nil
+}
+
+// ClaimBrowserDeliveries hands out userID's queued jobs; it has no leases.
+func (m *memForwards) ClaimBrowserDeliveries(_ context.Context, userID string, n int, _ time.Duration) ([]*callmeback.DeliveryJob, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*callmeback.DeliveryJob
+	for _, q := range m.queued {
+		if q.userID == userID && len(out) < n {
+			out = append(out, q.job)
+		}
+	}
+	return out, nil
+}
+
+func (m *memForwards) RecordBrowserAttempt(_ context.Context, userID string, a *callmeback.Attempt) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, q := range m.queued {
+		if q.userID != userID || q.job.DeliveryID != a.DeliveryID {
+			continue
+		}
+		m.attempts = append(m.attempts, a)
+		m.queued[i].tries++
+		status := callmeback.AttemptOutcome(a.StatusCode, m.queued[i].tries, callmeback.MaxDeliveryAttempts)
+		if status != callmeback.DeliveryPending {
+			m.queued = append(m.queued[:i], m.queued[i+1:]...)
+		}
+		return status, nil
+	}
+	return "", callmeback.ErrDeliveryNotFound
 }
 
 func (m *memForwards) FindForwardsByUser(_ context.Context, userID string) ([]*callmeback.Forward, error) {

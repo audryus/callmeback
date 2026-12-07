@@ -3,7 +3,16 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 // The preview server has no backend: these tests answer /api themselves, as
 // the Go server would.
 
-const user = { id: 'u1', email: 'ada@example.com' }
+const limits = {
+  endpoints_per_user: 1,
+  callbacks_per_user: 1,
+  requests_per_endpoint: 10,
+  request_retention: 7200,
+  delivery_attempts: 3,
+  delivery_retention: 86400,
+  deleted_callback_retention: 86400,
+}
+const user = { id: 'u1', email: 'ada@example.com', self_hosted: false, limits }
 const endpoint = {
   id: '6f1c2f0e-8a4b-4c39-9d2e-0b7a5e1f3c21',
   name: 'Stripe staging',
@@ -12,6 +21,7 @@ const endpoint = {
   callback_count: 1,
   last_callback_at: new Date().toISOString(),
   owner: true,
+  keep: 10,
 }
 const first = {
   id: '0190a000-0000-7000-8000-000000000001',
@@ -294,4 +304,20 @@ test("a failed provider sign-in is explained in the visitor's language", async (
     'href',
     '/api/auth/oauth/github?return_to=%2Fpt-BR%2Fapp',
   )
+})
+
+test('a self-hosted server opens the app without sign-in and offers no sign-out', async ({ page }) => {
+  await page.route('**/api/auth/me', (r) => json(r, { id: 'local', email: '', self_hosted: true, limits }))
+  await page.route('**/api/endpoints', (r) => json(r, { endpoints: [] }))
+  await page.goto('/app')
+  await expect(page).toHaveURL(/\/app$/)
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0)
+})
+
+test('the app states the limits the server is configured with', async ({ page }) => {
+  const custom = { ...limits, endpoints_per_user: 3, requests_per_endpoint: 500, request_retention: 7 * 86400 }
+  await page.route('**/api/auth/me', (r) => json(r, { ...user, limits: custom }))
+  await page.route('**/api/endpoints', (r) => json(r, { endpoints: [] }))
+  await page.goto('/app')
+  await expect(page.getByText('Endpoints per account: 3 · Requests kept per endpoint: 500 · Kept for: 7 days')).toBeVisible()
 })

@@ -3,8 +3,11 @@ import { Link, useLoaderData, useNavigate } from 'react-router'
 import { KeyRound, Plus, X } from 'lucide-react'
 import { Alert } from '../../../components/Alert'
 import { CopyButton } from '../../../components/CopyButton'
+import { LocalhostPromo } from '../../../components/BrowserDelivery'
 import { api, errorMessage, forwardUrl, type Forward } from '../../../lib/api'
+import { duration } from '../../../lib/format'
 import { m } from '../../../lib/i18n'
+import { useUser } from '../../../lib/user'
 
 // The Go side's limits (forward.go).
 const maxHeaders = 10
@@ -19,6 +22,7 @@ type HeaderRow = { key: number; name: string; value: string }
 
 export default function Callbacks() {
   const { forwards } = useLoaderData<typeof load>()
+  const { limits } = useUser()
   // A deleted callback no longer counts against the free plan's limit.
   const hasLiveForward = forwards.some((f) => !f.deleted_at)
 
@@ -27,9 +31,21 @@ export default function Callbacks() {
       <div className="page-head">
         <h1>{m.your_callback()}</h1>
         <p className="muted">{m.callbacks_intro()}</p>
+        <p className="muted">
+          {m.callbacks_limits({
+            callbacks: limits.callbacks_per_user,
+            attempts: limits.delivery_attempts,
+            retention: duration(limits.delivery_retention),
+          })}
+        </p>
       </div>
 
-      {!hasLiveForward && <CreateForward />}
+      {!hasLiveForward && (
+        <>
+          <LocalhostPromo />
+          <CreateForward />
+        </>
+      )}
 
       {forwards.length > 0 && (
         <ul className="endpoints" aria-label={m.callbacks()}>
@@ -39,6 +55,7 @@ export default function Callbacks() {
                 <Link to={`/app/callbacks/${f.id}`} className="endpoint-name">
                   {f.name || m.untitled_callback()}
                   {f.deleted_at && <span className="badge">{m.deleted()}</span>}
+                  {f.via_browser && <span className="badge">{m.via_browser_badge()}</span>}
                 </Link>
                 <code className="endpoint-url">{forwardUrl(f.id)}</code>
                 <p className="muted small">→ {f.url}</p>

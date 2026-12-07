@@ -50,14 +50,18 @@ var ErrPrivateAddress = errors.New("forward: address is not public")
 
 // NewHTTPClient returns the client forwards send with: pooled keep-alive
 // connections (HTTP/2 when offered), bounded handshakes, no proxy from the
-// environment, no redirects, and a dialer that refuses any address that
+// environment, no redirects, and, unless allowPrivate
+// (Config.AllowPrivateTargets), a dialer that refuses any address that
 // isn't public. The dialer checks the address it connects to, after DNS,
 // so a name that resolves (or rebinds) to a private address is refused too.
-func NewHTTPClient() *http.Client {
+func NewHTTPClient(allowPrivate bool) *http.Client {
 	dialer := &net.Dialer{
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control:   refusePrivate,
+	}
+	if allowPrivate {
+		dialer.Control = nil
 	}
 	return &http.Client{
 		Transport: &http.Transport{
@@ -95,10 +99,14 @@ type Worker struct {
 	deliveries callmeback.DeliveryService
 	http       *http.Client
 	logger     *slog.Logger
+
+	// MaxAttempts is how many times a delivery is sent
+	// (Limits.DeliveryAttempts), MaxDeliveryAttempts by default.
+	MaxAttempts int
 }
 
 // NewWorker returns a Worker that sends with client: NewHTTPClient in
-// production. Each delivery gets MaxDeliveryAttempts attempts, 1 s then 2 s
+// production. Each delivery gets MaxAttempts attempts, 1 s then 2 s
 // apart, retried on network errors, 408, 425 and 5xx (resili7's default; a
 // 429 or other 4xx is the target's final answer).
 //
@@ -109,14 +117,14 @@ type Worker struct {
 // and attempt sends with its own handler, bounding each attempt by its
 // context instead.
 func NewWorker(client *http.Client, deliveries callmeback.DeliveryService, logger *slog.Logger) *Worker {
-	return &Worker{deliveries: deliveries, http: client, logger: logger.With("component", "forward_worker")}
+	return &Worker{deliveries: deliveries, http: client, logger: logger.With("component", "forward_worker"), MaxAttempts: callmeback.MaxDeliveryAttempts}
 }
 
 // retryPolicy retries like resili7's default until ctx is done: a delivery
 // interrupted by shutdown stops at once instead of retrying.
-func retryPolicy(ctx context.Context) *retry.RetryPolicy[*http.Response] {
+func retryPolicy(ctx context.Context, maxAttempts int) *retry.RetryPolicy[*http.Response] {
 	return &retry.RetryPolicy[*http.Response]{
-		MaxAttempts: callmeback.MaxDeliveryAttempts,
+		MaxAttempts: maxAttempts,
 		Backoff:     retry.ExponentialBackoff,
 		ShouldRetry: func(resp *http.Response, err error) bool {
 			return ctx.Err() == nil && rhttp.ShouldRetryDefault(resp, err)
@@ -164,7 +172,7 @@ func (w *Worker) Run(ctx context.Context) {
 // deliver sends one delivery through the retry pipeline and marks it
 // delivered (a 2xx answer) or failed.
 func (w *Worker) deliver(ctx context.Context, job *callmeback.DeliveryJob) {
-	send := rhttp.NewRetryMiddleware(retryPolicy(ctx))(w.attempt(ctx, job))
+	send := rhttp.NewRetryMiddleware(retryPolicy(ctx, w.MaxAttempts))(w.attempt(ctx, job))
 	resp, err := send(rhttp.Request{Now: time.Now().UnixNano()})
 	if ctx.Err() != nil {
 		return // shutting down: left pending for the next claim

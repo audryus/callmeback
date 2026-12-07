@@ -377,3 +377,82 @@ func TestOldCallbacksAndDeliveriesAreDeletedByAge(t *testing.T) {
 		t.Errorf("deliveries = %+v, want only the new one", deliveries)
 	}
 }
+
+func TestALocalhostCallbackIsClaimedByItsOwnersBrowserNeverByTheWorker(t *testing.T) {
+	db := openTestDB(t)
+	owner, other := newUser(t, db), newUser(t, db)
+
+	rolledBack(t, db, func(ctx context.Context, q *Queries) {
+		forwardID := uuid.NewV4().String()
+		if _, err := q.CreateForward(ctx, CreateForwardParams{ID: forwardID, UserID: owner, Url: "http://localhost:3999/hooks",
+			IdempotencyHeader: callmeback.DefaultIdempotencyHeader, Headers: []byte("null"), ViaBrowser: true}); err != nil {
+			t.Fatal(err)
+		}
+		callbackID := uuid.NewV7().String()
+		if _, err := q.CreateDelivery(ctx, CreateDeliveryParams{ID: callbackID, ForwardID: forwardID, Method: "POST", Headers: []byte(`{}`), Body: []byte{}, ReceivedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+
+		rows, err := q.ClaimDeliveries(ctx, ClaimDeliveriesParams{LeaseSeconds: 60, PerForward: 2, MaxRows: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.ForwardID == forwardID {
+				t.Fatal("the worker claimed a delivery only the owner's browser can send")
+			}
+		}
+		browser := func(user string) []ClaimBrowserDeliveriesRow {
+			rows, err := q.ClaimBrowserDeliveries(ctx, ClaimBrowserDeliveriesParams{LeaseSeconds: 30, UserID: user, MaxRows: 5})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		if got := browser(other); len(got) != 0 {
+			t.Fatalf("another user's browser claimed %d deliveries", len(got))
+		}
+		if got := browser(owner); len(got) != 1 || got[0].CallbackID != callbackID {
+			t.Fatalf("the owner's browser claimed %+v, want the callback", got)
+		}
+		if again := browser(owner); len(again) != 0 {
+			t.Fatal("a claimed delivery was claimed again within its lease")
+		}
+	})
+}
+
+func TestABrowserAttemptIsRetriedAfterABackoffThenFinishes(t *testing.T) {
+	db := openTestDB(t)
+	s := newForwardService(t, db, testKey)
+	owner := newUser(t, db)
+	f := &callmeback.Forward{UserID: owner, URL: "http://localhost:3999/hooks", IdempotencyHeader: callmeback.DefaultIdempotencyHeader, ViaBrowser: true}
+	if err := s.CreateForward(t.Context(), f); err != nil {
+		t.Fatal(err)
+	}
+	receiveTestCallback(t, s, f.ID)
+	deliveries, _ := s.FindDeliveries(t.Context(), f.ID)
+	id := deliveries[0].ID
+	attempt := func(user string, code int) (string, error) {
+		return s.RecordBrowserAttempt(t.Context(), user, &callmeback.Attempt{DeliveryID: id, StartedAt: time.Now(), StatusCode: code})
+	}
+
+	if _, err := attempt(newUser(t, db), 204); !errors.Is(err, callmeback.ErrDeliveryNotFound) {
+		t.Fatalf("another user's report: %v, want ErrDeliveryNotFound", err)
+	}
+	if status, err := attempt(owner, 503); err != nil || status != callmeback.DeliveryPending {
+		t.Fatalf("a 503: %q %v, want pending", status, err)
+	}
+	if jobs, err := s.ClaimBrowserDeliveries(t.Context(), owner, 5, 30*time.Second); err != nil || len(jobs) != 0 {
+		t.Fatalf("claimed %d during the backoff (%v)", len(jobs), err)
+	}
+	if status, err := attempt(owner, 204); err != nil || status != callmeback.DeliveryDelivered {
+		t.Fatalf("a 204: %q %v, want delivered", status, err)
+	}
+	if _, err := attempt(owner, 204); !errors.Is(err, callmeback.ErrDeliveryNotFound) {
+		t.Fatalf("a report on a finished delivery: %v, want ErrDeliveryNotFound", err)
+	}
+	deliveries, _ = s.FindDeliveries(t.Context(), f.ID)
+	if d := deliveries[0]; d.Status != callmeback.DeliveryDelivered || len(d.Attempts) != 2 {
+		t.Errorf("delivery = %s with %d attempts, want delivered with 2", d.Status, len(d.Attempts))
+	}
+}

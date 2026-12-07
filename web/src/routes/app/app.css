@@ -721,3 +721,37 @@
 .attempt-body {
   max-height: 200px;
 }
+
+/* ---------- localhost callbacks: sent by the open tab ---------- */
+.local-panel {
+  margin: 0 0 24px;
+  padding: 16px 20px;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.local-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.local-panel p,
+.local-panel li {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+.local-panel ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.local-panel pre {
+  margin: 8px 0 0;
+}
+.local-sending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--accent-hi);
+}

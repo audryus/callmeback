@@ -30,4 +30,5 @@ type CallmebackForward struct {
 	Headers           []byte
 	CreatedAt         time.Time
 	DeletedAt         *time.Time
+	ViaBrowser        bool
 }

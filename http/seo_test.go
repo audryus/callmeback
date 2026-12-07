@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/audryus/callmeback"
 )
 
 // builtIndex is the shape of web/index.html after a build: the head between
@@ -143,5 +145,29 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 		if acao := resp.Header.Get("Access-Control-Allow-Origin"); acao != "" {
 			t.Errorf("%s: Access-Control-Allow-Origin %q", path, acao)
 		}
+	}
+}
+
+// A self-hosted server is a private tool: no landing page to show, nothing
+// for search engines or language models to find.
+func TestSelfHostedServerOpensTheAppAndHidesFromCrawlers(t *testing.T) {
+	s := seoServer()
+	s.LocalUser = &callmeback.LocalUser
+	for path, want := range map[string]string{"/": "/app", "/pt-BR/": "/pt-BR/app", "/de": "/de/app"} {
+		resp, err := s.app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loc := resp.Header.Get("Location"); resp.StatusCode != 302 || loc != want {
+			t.Errorf("GET %s = %d → %q, want 302 → %q", path, resp.StatusCode, loc, want)
+		}
+	}
+	for _, path := range []string{"/robots.txt", "/sitemap.xml", "/llms.txt"} {
+		if status, _ := fetch(t, s, path); status != 404 {
+			t.Errorf("GET %s = %d, want 404", path, status)
+		}
+	}
+	if _, body := fetch(t, s, "/app"); !strings.Contains(body, "noindex") {
+		t.Error("/app is not noindex")
 	}
 }

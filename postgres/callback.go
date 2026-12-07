@@ -18,17 +18,21 @@ var _ callmeback.CallbackService = (*CallbackService)(nil)
 // CallbackService stores the requests the endpoints received.
 type CallbackService struct {
 	db *DB
+
+	// Keep is how many callbacks an endpoint keeps, the newest
+	// (Limits.CallbacksPerEndpoint), MaxCallbacksPerEndpoint by default.
+	Keep int
 }
 
 // NewCallbackService returns a CallbackService on db.
 func NewCallbackService(db *DB) *CallbackService {
-	return &CallbackService{db: db}
+	return &CallbackService{db: db, Keep: callmeback.MaxCallbacksPerEndpoint}
 }
 
 // CreateCallback stores c with a new UUIDv7 ID, records its arrival on the
 // endpoint, queues a delivery to each of its forwards (the outbox), and
 // deletes the
-// endpoint's callbacks beyond the newest MaxCallbacksPerEndpoint, all in
+// endpoint's callbacks beyond the newest Keep, all in
 // one transaction. An endpoint deleted
 // meanwhile is ErrEndpointNotFound.
 func (s *CallbackService) CreateCallback(ctx context.Context, c *callmeback.Callback) error {
@@ -59,7 +63,7 @@ func (s *CallbackService) CreateCallback(ctx context.Context, c *callmeback.Call
 		if err := q.TouchEndpoint(ctx, TouchEndpointParams{ID: c.EndpointID, LastCallbackAt: &c.ReceivedAt}); err != nil {
 			return err
 		}
-		return q.TrimCallbacks(ctx, TrimCallbacksParams{EndpointID: c.EndpointID, Keep: callmeback.MaxCallbacksPerEndpoint})
+		return q.TrimCallbacks(ctx, TrimCallbacksParams{EndpointID: c.EndpointID, Keep: int32(s.Keep)})
 	})
 }
 

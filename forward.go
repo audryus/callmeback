@@ -31,6 +31,11 @@ const (
 	// delivery fails; every attempt is kept.
 	MaxDeliveryAttempts = 3
 
+	// MaxDeliveryAttemptsLimit is the most attempts a server may configure:
+	// 5 attempts of up to 10 s with their backoffs fit in the worker's
+	// 2-minute lease, so no other worker claims a delivery still being sent.
+	MaxDeliveryAttemptsLimit = 5
+
 	// DeliveryRetention is how long a delivery is kept: older ones are
 	// deleted by a periodic cleanup. Longer than MessageRetention, so
 	// deliveries hold their own copy of the request.
@@ -71,6 +76,50 @@ type Forward struct {
 	// for it, what is queued is still sent, and the row is removed when the
 	// outbox is empty or DeletedForwardRetention passes.
 	DeletedAt *time.Time
+	// ViaBrowser: the owner's open browser sends this callback's requests,
+	// not the server, because its URL is on the owner's own machine
+	// (BrowserTarget). Set by ValidateForward when created.
+	ViaBrowser bool
+}
+
+// BrowserTarget reports whether rawURL points at the machine of whoever
+// opens it (localhost, *.localhost, 127.0.0.0/8, [::1]). The server can't
+// reach those, but the owner's browser can: browsers let an https page call
+// http://localhost, while other private addresses (192.168.x...) are
+// blocked as mixed content.
+func BrowserTarget(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	return loopbackHost(u.Hostname())
+}
+
+func loopbackHost(host string) bool {
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Unmap().IsLoopback()
+}
+
+// AttemptOutcome is what follows an attempt that got statusCode (0: no
+// answer) as the delivery's attempts-th, of at most maxAttempts: delivered
+// on a 2xx, failed on another 4xx or when no attempt is left, else pending
+// to be tried again. 408, 425 and 5xx are worth retrying, like the
+// worker's (see forward.NewWorker).
+func AttemptOutcome(statusCode, attempts, maxAttempts int) string {
+	switch {
+	case statusCode >= 200 && statusCode < 300:
+		return DeliveryDelivered
+	case statusCode >= 400 && statusCode < 500 && statusCode != 408 && statusCode != 425:
+		return DeliveryFailed
+	case statusCode >= 300 && statusCode < 400:
+		return DeliveryFailed // a redirect is the target's answer
+	case attempts >= maxAttempts:
+		return DeliveryFailed
+	}
+	return DeliveryPending
 }
 
 // Header is one fixed header a forward adds to what it sends.
@@ -150,6 +199,18 @@ type ForwardService interface {
 	// FindDeliveries returns a forward's deliveries with their attempts,
 	// newest first.
 	FindDeliveries(ctx context.Context, forwardID string) ([]*Delivery, error)
+
+	// ClaimBrowserDeliveries takes up to n pending deliveries of userID's
+	// ViaBrowser forwards that nobody holds, oldest first, and holds them
+	// for lease: two open tabs never send the same one at once.
+	ClaimBrowserDeliveries(ctx context.Context, userID string, n int, lease time.Duration) ([]*DeliveryJob, error)
+
+	// RecordBrowserAttempt stores an attempt the browser made and returns
+	// the delivery's status after it (AttemptOutcome). Still pending, the
+	// delivery is held back a backoff before it may be claimed again.
+	// Returns ErrDeliveryNotFound unless a.DeliveryID is a pending delivery
+	// of userID's ViaBrowser forward.
+	RecordBrowserAttempt(ctx context.Context, userID string, a *Attempt) (string, error)
 }
 
 // DeliveryService is the outbox the forward worker drains.
@@ -179,18 +240,23 @@ type DeliveryService interface {
 
 // ValidateForward trims f's fields, fills in the default idempotency header
 // and checks everything. The URL
-// must be http or https, without credentials, and not point at a private
-// address by IP; the forward package checks again the address it dials,
-// since a name can resolve anywhere.
-func ValidateForward(f *Forward) error {
+// must be http or https, without credentials, and, unless allowPrivate
+// (Config.AllowPrivateTargets), not point at a private address by IP; the
+// forward package checks again the address it dials, since a name can
+// resolve anywhere.
+//
+// A localhost URL is allowed: unless the server may reach private
+// addresses itself (allowPrivate), it marks f ViaBrowser.
+func ValidateForward(f *Forward, allowPrivate bool) error {
 	f.Name = strings.TrimSpace(f.Name)
 	f.URL = strings.TrimSpace(f.URL)
 	if !utf8.ValidString(f.Name) || utf8.RuneCountInString(f.Name) > MaxForwardName {
 		return ErrInvalidRequest
 	}
-	if err := validateForwardURL(f.URL); err != nil {
+	if err := validateForwardURL(f.URL, allowPrivate); err != nil {
 		return err
 	}
+	f.ViaBrowser = !allowPrivate && BrowserTarget(f.URL)
 	f.IdempotencyHeader = strings.TrimSpace(f.IdempotencyHeader)
 	if f.IdempotencyHeader == "" {
 		f.IdempotencyHeader = DefaultIdempotencyHeader
@@ -216,7 +282,7 @@ func ValidateForward(f *Forward) error {
 	return nil
 }
 
-func validateForwardURL(raw string) error {
+func validateForwardURL(raw string, allowPrivate bool) error {
 	if raw == "" || len(raw) > MaxForwardURL {
 		return ErrInvalidURL
 	}
@@ -225,8 +291,8 @@ func validateForwardURL(raw string) error {
 		return ErrInvalidURL
 	}
 	host := u.Hostname()
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return ErrInvalidURL
+	if allowPrivate || loopbackHost(host) {
+		return nil // localhost: the owner's browser sends it
 	}
 	if ip, err := netip.ParseAddr(host); err == nil && !PublicAddr(ip) {
 		return ErrInvalidURL
@@ -236,7 +302,8 @@ func validateForwardURL(raw string) error {
 
 // PublicAddr reports whether ip is on the public internet: not loopback,
 // private, link-local (cloud metadata), CGNAT (Tailscale), multicast or
-// unspecified. Forwards only ever reach public addresses.
+// unspecified. Forwards reach only public addresses, unless the server
+// allows private ones (Config.AllowPrivateTargets).
 func PublicAddr(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip)

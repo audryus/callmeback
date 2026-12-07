@@ -72,8 +72,21 @@ var providers = map[string]callmeback.Provider{
 
 // userResponse is the signed-in user.
 type userResponse struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
+	ID         string          `json:"id"`
+	Email      string          `json:"email"`
+	SelfHosted bool            `json:"self_hosted"` // no sign-in, so no sign-out
+	Limits     *limitsResponse `json:"limits,omitempty"`
+}
+
+// limitsResponse is Config.Limits for the app's texts; durations in seconds.
+type limitsResponse struct {
+	EndpointsPerUser         int   `json:"endpoints_per_user"`
+	CallbacksPerUser         int   `json:"callbacks_per_user"`
+	RequestsPerEndpoint      int   `json:"requests_per_endpoint"`
+	RequestRetention         int64 `json:"request_retention"`
+	DeliveryAttempts         int   `json:"delivery_attempts"`
+	DeliveryRetention        int64 `json:"delivery_retention"`
+	DeletedCallbackRetention int64 `json:"deleted_callback_retention"`
 }
 
 // handleSendEmailCode emails a sign-in code. Anyone can ask: the first
@@ -270,10 +283,27 @@ func (s *Server) handleSignOut(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// requireSignIn answers 404 on a self-hosted server: it has no sign-in.
+func (s *Server) requireSignIn(c fiber.Ctx) error {
+	if s.LocalUser != nil {
+		return fiber.ErrNotFound
+	}
+	return c.Next()
+}
+
 // handleMe returns the signed-in user.
 func (s *Server) handleMe(c fiber.Ctx) error {
 	user := userFrom(c)
-	return c.JSON(&userResponse{ID: user.ID, Email: user.Email})
+	l := s.Limits
+	return c.JSON(&userResponse{ID: user.ID, Email: user.Email, SelfHosted: s.LocalUser != nil, Limits: &limitsResponse{
+		EndpointsPerUser:         l.EndpointsPerUser,
+		CallbacksPerUser:         l.ForwardsPerUser,
+		RequestsPerEndpoint:      l.CallbacksPerEndpoint,
+		RequestRetention:         int64(l.MessageRetention.Seconds()),
+		DeliveryAttempts:         l.DeliveryAttempts,
+		DeliveryRetention:        int64(l.DeliveryRetention.Seconds()),
+		DeletedCallbackRetention: int64(l.DeletedForwardRetention.Seconds()),
+	}})
 }
 
 // userKey is the Locals key of the signed-in user.
@@ -302,8 +332,12 @@ func (s *Server) optionalUser(c fiber.Ctx) error {
 }
 
 // authenticate puts the session cookie's user in c.Locals, or returns
-// ErrSignInRequired.
+// ErrSignInRequired. A self-hosted server's user is always LocalUser.
 func (s *Server) authenticate(c fiber.Ctx) error {
+	if s.LocalUser != nil {
+		c.Locals(userKey{}, s.LocalUser)
+		return nil
+	}
 	token := c.Cookies(sessionCookie)
 	if token == "" {
 		return callmeback.ErrSignInRequired

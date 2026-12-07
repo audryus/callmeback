@@ -110,3 +110,74 @@ func TestForwardRefusesPrivateURLsAndInjectedHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestALocalhostCallbackIsHandedToItsOwnersBrowser(t *testing.T) {
+	ts := newTestServer(stubDB{})
+	owner := ts.signIn(t, "ana@example.com")
+	f := ts.createForward(t, owner, `{"url":"http://localhost:3000/hooks",
+		"headers":[{"name":"Authorization","value":"Bearer dev-key"}]}`)
+	if !f.ViaBrowser {
+		t.Fatalf("a localhost callback is not marked as sent by the browser: %+v", f)
+	}
+	if resp := ts.do(t, request("POST", "/f/"+f.ID+"/orders?x=1", `{"ok":true}`, "")); resp.StatusCode != 200 {
+		t.Fatalf("receive: %d %s", resp.StatusCode, resp.body)
+	}
+
+	// Another user's tab gets nothing.
+	other := ts.signIn(t, "bob@example.com")
+	if resp := ts.do(t, request("POST", "/api/deliveries/claim", "", other)); !strings.Contains(resp.body, `"deliveries":[]`) {
+		t.Errorf("another user claimed: %d %s", resp.StatusCode, resp.body)
+	}
+
+	resp := ts.do(t, request("POST", "/api/deliveries/claim", "", owner))
+	var got struct{ Deliveries []browserRequest }
+	if err := json.Unmarshal([]byte(resp.body), &got); err != nil || len(got.Deliveries) != 1 {
+		t.Fatalf("claim: %d %s", resp.StatusCode, resp.body)
+	}
+	d := got.Deliveries[0]
+	headers := map[string]string{}
+	for _, h := range d.Headers {
+		headers[h[0]] = h[1]
+	}
+	// The owner's browser sends it as the server would: path, query, the
+	// fixed header (its value too: the browser sends it), the idempotency key.
+	if d.Method != "POST" || d.URL != "http://localhost:3000/hooks/orders?x=1" || d.Body != "eyJvayI6dHJ1ZX0=" ||
+		headers["Authorization"] != "Bearer dev-key" || headers[callmeback.DefaultIdempotencyHeader] == "" {
+		t.Errorf("delivery = %+v", d)
+	}
+
+	// Only the owner reports attempts; a 2xx delivers.
+	path := "/api/deliveries/" + d.ID + "/attempts"
+	if resp := ts.do(t, request("POST", path, `{"status_code":204}`, other)); resp.StatusCode != 404 {
+		t.Errorf("attempt by another user: %d %s", resp.StatusCode, resp.body)
+	}
+	if resp := ts.do(t, request("POST", path, `{"status_code":503,"duration_ms":12}`, owner)); !strings.Contains(resp.body, `"status":"pending"`) {
+		t.Errorf("a 503 is not retried: %d %s", resp.StatusCode, resp.body)
+	}
+	if resp := ts.do(t, request("POST", path, `{"status_code":204,"response_body":"ok"}`, owner)); !strings.Contains(resp.body, `"status":"delivered"`) {
+		t.Errorf("a 204 is not delivered: %d %s", resp.StatusCode, resp.body)
+	}
+	if resp := ts.do(t, request("POST", path, `{"status_code":204}`, owner)); resp.StatusCode != 404 {
+		t.Errorf("attempt on a finished delivery: %d %s", resp.StatusCode, resp.body)
+	}
+}
+
+func TestABrowserCannotReportANonsenseAttempt(t *testing.T) {
+	ts := newTestServer(stubDB{})
+	owner := ts.signIn(t, "ana@example.com")
+	path := "/api/deliveries/00000000-0000-4000-8000-000000000000/attempts"
+	for _, body := range []string{`{"status_code":42}`, `{"status_code":200,"duration_ms":-1}`, `{"status_code":200,"duration_ms":3600000}`, `nope`} {
+		if resp := ts.do(t, request("POST", path, body, owner)); resp.StatusCode != 400 {
+			t.Errorf("%s: %d %s, want 400", body, resp.StatusCode, resp.body)
+		}
+	}
+}
+
+func TestTruncateKeepsWholeCharacters(t *testing.T) {
+	if got := truncate("aé", 2); got != "a" {
+		t.Errorf("truncate = %q, want %q", got, "a")
+	}
+	if got := truncate("abc", 5); got != "abc" {
+		t.Errorf("truncate = %q", got)
+	}
+}

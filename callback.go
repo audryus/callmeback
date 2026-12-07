@@ -21,6 +21,10 @@ const (
 	// MessageRetention is how long a callback is kept: older ones are
 	// deleted by a periodic cleanup, whatever MaxCallbacksPerEndpoint.
 	MessageRetention = 2 * time.Hour
+
+	// CapturesPerMinute is how many requests one endpoint or callback URL
+	// accepts a minute, whoever sends.
+	CapturesPerMinute = 120
 )
 
 // Callback is one HTTP request received by an endpoint, stored as it arrived.

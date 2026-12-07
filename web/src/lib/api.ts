@@ -29,7 +29,18 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return data as T
 }
 
-export type User = { id: string; email: string }
+export type User = { id: string; email: string; self_hosted: boolean; limits: Limits }
+
+/** The server's limits (CALLMEBACK_* settings); durations in seconds. */
+export type Limits = {
+  endpoints_per_user: number
+  callbacks_per_user: number
+  requests_per_endpoint: number
+  request_retention: number
+  delivery_attempts: number
+  delivery_retention: number
+  deleted_callback_retention: number
+}
 
 export type Endpoint = {
   id: string
@@ -40,6 +51,7 @@ export type Endpoint = {
   last_callback_at: string | null
   /** The signed-in user may clear and delete it; anyone with the link reads it. */
   owner: boolean
+  keep: number // how many requests the server keeps, the newest
 }
 
 /**
@@ -81,6 +93,8 @@ export type Forward = {
   created_at: string
   /** Set once deleted: read-only, kept until sent or 24 hours. */
   deleted_at: string | null
+  /** A localhost URL: sent by its owner's open app, not by the server. */
+  via_browser: boolean
 }
 
 /** One try to send a delivery. status_code is 0 when no answer came. */

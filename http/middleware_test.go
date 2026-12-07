@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/audryus/callmeback"
 )
 
 func TestEmailCodesAreRateLimitedPerClient(t *testing.T) {
@@ -27,7 +29,7 @@ func TestCapturesAreRateLimitedPerEndpoint(t *testing.T) {
 	ts := newTestServer(stubDB{})
 	noisy := ts.createEndpoint(t, ts.signIn(t, "ana@example.com"), "")
 	quiet := ts.createEndpoint(t, ts.signIn(t, "bob@example.com"), "")
-	for range callbacksPerEndpointMinute {
+	for range callmeback.CapturesPerMinute {
 		ts.do(t, httptest.NewRequest("POST", "/c/"+noisy.ID, nil))
 	}
 	resp := ts.do(t, httptest.NewRequest("POST", "/c/"+noisy.ID, nil))

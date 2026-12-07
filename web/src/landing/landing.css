@@ -669,3 +669,21 @@
     display: none;
   }
 }
+
+/* localhost delivery */
+.local-points {
+  display: grid;
+  gap: 10px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.local-points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.local-points svg {
+  flex: none;
+  color: var(--accent-hi);
+}

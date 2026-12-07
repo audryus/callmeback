@@ -1,0 +1,108 @@
+# Self-hosted callmeback: the server, its database, and a one-off migration.
+#
+#   1. Fill CALLMEBACK_SESSION_KEY below (openssl rand -base64 32).
+#   2. Change the database password in BOTH places it appears.
+#   3. Set CALLMEBACK_PUBLIC_URL to the address your browser will use.
+#   4. docker compose -f build/compose.local.yml up -d
+#
+# There is no sign-in: anyone who reaches this server can see and change
+# everything. Keep it on a private network, or behind a proxy that asks
+# for a login.
+
+x-callmeback-env: &callmeback-env
+  # --- Mode -----------------------------------------------------------------
+  # selfhosted: no sign-in, no Supabase. (cloud is the hosted version.)
+  CALLMEBACK_MODE: selfhosted
+
+  # --- Required -------------------------------------------------------------
+  # The address people open in their browser: an origin, no path, no
+  # trailing slash. Endpoint and callback URLs are built from it, and the API
+  # refuses changes coming from any other origin.
+  CALLMEBACK_PUBLIC_URL: http://localhost:8080
+  # 32 random bytes in base64, from: openssl rand -base64 32
+  # Encrypts your callbacks' fixed headers (API keys and such). Keep it
+  # secret; changing it makes existing callbacks undeliverable.
+  CALLMEBACK_SESSION_KEY: ""
+  # Postgres connection string. The password must match POSTGRES_PASSWORD
+  # in the db service below. callmeback keeps its tables in the schema
+  # "callmeback".
+  CALLMEBACK_DATABASE_URL: postgres://callmeback:change-me@db:5432/callmeback?sslmode=disable
+
+  # --- Server ---------------------------------------------------------------
+  # Address the server listens on inside the container.
+  CALLMEBACK_HTTP_ADDR: ":8080"
+  # DEBUG, INFO, WARN or ERROR.
+  CALLMEBACK_LOG_LEVEL: INFO
+
+  # --- Callback targets -----------------------------------------------------
+  # true: callbacks may send to private addresses (localhost, 10.x,
+  # 192.168.x, Tailscale...), e.g. the app you are developing. Inside this
+  # container "localhost" is the container itself: to reach a server on
+  # your machine, use http://host.docker.internal:<port>/...
+  # false: only public addresses, like the cloud.
+  CALLMEBACK_ALLOW_PRIVATE_TARGETS: "true"
+
+  # --- Limits ---------------------------------------------------------------
+  # The values below are the defaults (the cloud's free plan): remove a line
+  # to keep its default. Counts are whole numbers of at least 1; durations
+  # are like 90m, 2h or 168h.
+
+  # Endpoints (URLs that show what they receive) one user may have.
+  CALLMEBACK_ENDPOINTS_PER_USER: "1"
+  # Requests an endpoint keeps; a new one deletes the oldest beyond this.
+  CALLMEBACK_REQUESTS_PER_ENDPOINT: "10"
+  # How long an endpoint keeps a request.
+  CALLMEBACK_REQUEST_RETENTION: 2h
+  # Callbacks (URLs that forward what they receive to yours) one user may have.
+  CALLMEBACK_CALLBACKS_PER_USER: "1"
+  # Times a callback sends a request before giving up (1 to 5).
+  CALLMEBACK_DELIVERY_ATTEMPTS: "3"
+  # How long a callback's requests and their attempts are kept.
+  CALLMEBACK_DELIVERY_RETENTION: 24h
+  # How long a deleted callback is kept while what it had queued is sent.
+  CALLMEBACK_DELETED_CALLBACK_RETENTION: 24h
+  # Requests one endpoint or callback URL accepts a minute, whoever sends.
+  CALLMEBACK_REQUESTS_PER_MINUTE: "120"
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: callmeback
+      # Must match the password in CALLMEBACK_DATABASE_URL above.
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: callmeback
+    volumes:
+      - callmeback-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U callmeback -d callmeback"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Creates or updates the tables, then exits. Runs on every "up", so a new
+  # image's migrations are applied before the server starts.
+  migrate:
+    image: audryus/callmeback:latest
+    command: ["migrate"]
+    environment: *callmeback-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  callmeback:
+    image: audryus/callmeback:latest
+    restart: unless-stopped
+    environment: *callmeback-env
+    ports:
+      - "8080:8080"
+    # Lets callbacks reach servers on your machine as host.docker.internal.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  callmeback-db:

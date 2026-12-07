@@ -1,20 +1,20 @@
 -- CreateForward inserts a forward and returns its creation time.
 -- name: CreateForward :one
-INSERT INTO callmeback.forwards (id, user_id, name, url, idempotency_header, headers)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO callmeback.forwards (id, user_id, name, url, idempotency_header, headers, via_browser)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING created_at;
 
 -- ListForwardsByUser reads a user's forwards, newest first, soft-deleted
 -- ones included until the cleanup removes them.
 -- name: ListForwardsByUser :many
-SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at, via_browser
 FROM callmeback.forwards
 WHERE user_id = $1
 ORDER BY created_at DESC, id;
 
 -- GetForward reads one of a user's forwards, soft-deleted or not.
 -- name: GetForward :one
-SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at
+SELECT id, user_id, name, url, idempotency_header, headers, created_at, deleted_at, via_browser
 FROM callmeback.forwards
 WHERE id = $1 AND user_id = $2;
 
@@ -74,6 +74,8 @@ SELECT pg_advisory_xact_lock(hashtextextended('callmeback.deliveries:claim', 0))
 -- forward: a URL that hangs can't take every worker. Reads what they send.
 -- A soft-deleted forward's queued deliveries are still sent: nothing new is
 -- queued for it (CreateDelivery skips it), but what it already has drains.
+-- A via_browser forward's deliveries are left to its owner's browser
+-- (ClaimBrowserDeliveries).
 -- name: ClaimDeliveries :many
 WITH claimed AS (
     UPDATE callmeback.deliveries d
@@ -84,6 +86,7 @@ WITH claimed AS (
             SELECT p.id, p.forward_id, p.created_at, p.callback_id, @per_forward::int AS slots,
                    row_number() OVER (PARTITION BY p.forward_id ORDER BY p.created_at, p.callback_id) AS n
             FROM callmeback.deliveries p
+            JOIN callmeback.forwards pf ON pf.id = p.forward_id AND NOT pf.via_browser
             WHERE p.status = 'pending' AND p.lease_until <= now()
         ) AS ready
         LEFT JOIN (
@@ -103,6 +106,48 @@ SELECT claimed.id, claimed.forward_id, f.url, f.idempotency_header, f.headers AS
 FROM claimed
 JOIN callmeback.forwards f ON f.id = claimed.forward_id
 ORDER BY claimed.created_at, claimed.callback_id;
+
+-- ClaimBrowserDeliveries holds up to @max_rows pending deliveries of the
+-- user's via_browser forwards whose lease has ended, oldest first, for the
+-- browser to send. SKIP LOCKED: two tabs claiming at once take different
+-- rows. Reads what they send, like ClaimDeliveries.
+-- name: ClaimBrowserDeliveries :many
+WITH claimed AS (
+    UPDATE callmeback.deliveries d
+    SET lease_until = now() + make_interval(secs => @lease_seconds::int)
+    WHERE d.id IN (
+        SELECT p.id
+        FROM callmeback.deliveries p
+        JOIN callmeback.forwards f ON f.id = p.forward_id
+        WHERE f.user_id = @user_id::uuid AND f.via_browser
+          AND p.status = 'pending' AND p.lease_until <= now()
+        ORDER BY p.created_at, p.callback_id
+        LIMIT @max_rows::int
+        FOR UPDATE OF p SKIP LOCKED
+    )
+    RETURNING d.id, d.forward_id, d.callback_id, d.method, d.path, d.query, d.headers, d.body, d.received_at, d.created_at
+)
+SELECT claimed.id, claimed.forward_id, f.url, f.idempotency_header, f.headers AS forward_headers,
+       claimed.callback_id, claimed.method, claimed.path, claimed.query, claimed.headers, claimed.body, claimed.received_at
+FROM claimed
+JOIN callmeback.forwards f ON f.id = claimed.forward_id
+ORDER BY claimed.created_at, claimed.callback_id;
+
+-- LockBrowserDelivery locks a pending delivery of the user's via_browser
+-- forward until the transaction ends and counts its attempts so far.
+-- name: LockBrowserDelivery :one
+SELECT d.id, (SELECT count(*) FROM callmeback.delivery_attempts a WHERE a.delivery_id = d.id) AS attempts
+FROM callmeback.deliveries d
+JOIN callmeback.forwards f ON f.id = d.forward_id
+WHERE d.id = @id::uuid AND f.user_id = @user_id::uuid AND f.via_browser AND d.status = 'pending'
+FOR UPDATE OF d;
+
+-- HoldDelivery keeps a pending delivery from being claimed for @seconds:
+-- the backoff before the browser tries it again.
+-- name: HoldDelivery :exec
+UPDATE callmeback.deliveries
+SET lease_until = now() + make_interval(secs => @seconds::int)
+WHERE id = @id;
 
 -- InsertAttempt stores one try at a delivery.
 -- name: InsertAttempt :exec
