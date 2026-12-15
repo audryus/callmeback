@@ -35,12 +35,6 @@ Before changing, testing or explaining code in this repository, use the `navigat
 
 ---
 
-## Project Knowledge
-
-The map of this repo (commands, architecture, database, routes, sessions, frontend routes, product rules) lives in the `navigate-callmeback` skill: `.claude/skills/navigate-callmeback/SKILL.md`. Read it before changing or explaining code here, and update it when a change makes it wrong.
-
----
-
 ## Core Philosophy
 
 - Bad programmers worry about code. Good programmers worry about **data structures**. Design the model before the logic — the right model makes the code write itself.
