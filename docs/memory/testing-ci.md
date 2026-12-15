@@ -30,3 +30,6 @@
 
 ### The playwright-report artifact is empty in CI (2026-12-07)
 - **Cause:** the reporter is `github`, so no trace survives a failure.
+
+### Playwright "Executable doesn't exist" in CI: install the browser from web/ (2026-12-15)
+- **Cause:** in the repo root, `npx playwright` is the newest release, not the one pinned in `web/package-lock.json`, so it downloads another browser build. It only fails once a newer release is out.
