@@ -24,7 +24,7 @@ SECRET = re.compile(
 
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-    mem = root / "docs" / "memory"
+    mem = (root / "docs" / "memory").resolve()  # docs/ can be a symlink
     index = mem / "INDEX.md"
     if not index.is_file():
         print(f"error: {index} not found")
@@ -74,7 +74,7 @@ def main() -> int:
             key = re.sub(r"\W+", " ", DATE.sub("", heading)).strip().lower()
             if key in seen:
                 errors.append(f"{name}: same heading as in {seen[key]}: {heading}")
-            seen[key] = name
+            seen.setdefault(key, name)
 
     # AGENTS.md repeats the topic table, because not every agent opens INDEX.md.
     guides = [p for p in (root / "AGENTS.md", root / "CLAUDE.md") if p.is_file()]
