@@ -2,9 +2,9 @@
 
 Lessons and decisions from building this project, for any person or AI agent working on it. You need no special tool or skill: this page has all the rules. Entries say what is true now; git history has the past.
 
-**Before you work:** read this page, then only the topics that match your task. Search an error with `grep -rni "<text>" docs/memory/`. If your task conflicts with an entry, or repeats something rejected, say so and ask before changing anything. `(user)` marks the project owner's own choices.
+**Before you work:** read this page, then only the topics that match your task. Search an error with `grep -rni "<text>" docs/memory/`. If your task conflicts with an entry, or repeats something rejected, say so and ask before changing anything. `(user)` in a heading marks the project owner's own choice.
 
-**After you decide something, or a fix took 2+ attempts:** add it to the matching topic file, and tell the user in one line.
+**After you decide something, the user corrects you, or a fix took 2+ attempts:** add it to the matching topic file, and tell the user in one line. From a correction, write the rule behind it, not the edit, and mark it: `### The rule (user) (YYYY-MM-DD)`. Skip one-time slips and the user's personal taste.
 
 - Write only what the code can't show **and** what could change a future decision: why, what was rejected, what failed. Skip summaries of your work and passing status (CI results, open PRs, commit ids).
 - Subagents read this memory but don't write to it: they report what they learned, and the main agent records it.
