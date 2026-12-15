@@ -1,0 +1,32 @@
+# Frontend
+
+## Decisions
+
+### Routes are files, in SvelteKit's style, on React Router (2026-12-06)
+- **Rejected:** a hand-written route table.
+
+### English at /, then /pt-BR and /de, with Paraglide (user) (2026-12-06)
+- The prefix is React Router's basename.
+- **Rejected:** Portuguese at `/`; the browser's language only (one indexable language).
+
+### Go fills in the SEO head; nothing is prerendered (2026-12-06)
+- `index.html` has `<!-- seo -->` markers. Robots, sitemap and llms.txt come from `PUBLIC_URL`, so no domain is in the code.
+
+### The language switch is a dropdown of links in every top bar (user) (2026-12-06)
+- **Why:** links can be crawled, and a change is a page load.
+- **Rejected:** the footer (user); a `<select>`; links in a row (too wide).
+
+### One English link-preview image for every language (user) (2026-12-06)
+- Rebuild it with `web/scripts/og-image.mjs`.
+
+### Dialogs are our own, on the native <dialog> (2026-12-06)
+- **Rejected:** `window.confirm` (user); a dialog library (the browser already traps focus and handles Esc).
+
+### The brand font is always uppercase (2026-12-06)
+- Montserrat Alt1 Light, as in waitline.
+
+## Lessons
+
+### The page scrolls sideways on phones: the top bars don't shrink (2026-12-07)
+- **Failed:** testing only the default 412 px phone, where it passed or failed depending on the fonts.
+- **Works:** hide the wordmark and the GitHub link at 480 px or less, and test 360 and 390 px in every language.

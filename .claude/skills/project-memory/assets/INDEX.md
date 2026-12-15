@@ -1,0 +1,38 @@
+# Project memory
+
+Lessons and decisions from building this project, for any person or AI agent working on it. You need no special tool or skill: this page has all the rules. Entries say what is true now; git history has the past.
+
+**Before you work:** read this page, then only the topics that match your task. Search an error with `grep -rni "<text>" docs/memory/`. If your task conflicts with an entry, or repeats something rejected, say so and ask before changing anything. `(user)` marks the project owner's own choices.
+
+**After you decide something, or a fix took 2+ attempts:** add it to the matching topic file, and tell the user in one line.
+
+- Write only what the code can't show: why, what was rejected, what failed. Skip summaries of your work.
+- If an entry already answers the question, rewrite it; never leave two answers. A new topic file needs a row in the table below and in the one in `AGENTS.md`.
+- Never write secrets, personal data or unfixed security holes: this folder is committed.
+
+```markdown
+### The conclusion, as a sentence (YYYY-MM-DD)
+
+- **Why:** the reason
+- **Rejected:** the option (why not)
+
+### Exact error or symptom: what fixes it (YYYY-MM-DD)
+
+- **Failed:** what didn't work, and the cause
+- **Works:** what did
+```
+
+Decisions go under `## Decisions`, failures under `## Lessons`. When the session ends, overwrite `state.md` (15 lines or fewer): in progress, blocked, next steps.
+
+## Always
+
+Rules that apply whatever the task.
+
+- (none yet)
+
+## Topics
+
+| Topic | Read when |
+| ----- | --------- |
+
+[state.md](state.md) has the work in progress, if there is any.
