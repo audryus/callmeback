@@ -5,14 +5,14 @@ description: Map of the callmeback repo - where things live, commands, architect
 
 # Navigating callmeback
 
-CLAUDE.md holds the working rules; this is the map of the code.
+AGENTS.md holds the working rules; this is the map of the code.
 
 callmeback gives a signed-in user URLs that catch callbacks/webhooks. An **endpoint** (`PUBLIC_URL/c/{uuid}`) shows each request as it arrived: method, path, query, headers, body. A **callback** (code name `forward`, `PUBLIC_URL/f/{uuid}`) receives requests on its own URL and sends them on to the user's own URL, through an outbox, with retries. The two are independent: the free plan has one of each. One Go binary (Fiber v3) serves the JSON API, the capture routes and the embedded React app.
 
 | To change | Go to | Then |
 | --- | --- | --- |
 | A query | `postgres/query/*.sql` | `make sqlc`, see [Database](#database) |
-| The schema | `make migrate-create name=x` (`postgres/migration/`) | `make sqlc`; running migrations needs an explicit yes (CLAUDE.md) |
+| The schema | `make migrate-create name=x` (`postgres/migration/`) | `make sqlc`; running migrations needs an explicit yes (AGENTS.md) |
 | A model or service interface | root: `endpoint.go`, `callback.go`, `forward.go`, `auth.go`, `session.go` | implement in `postgres/` or `supabase/` |
 | A service | `postgres/endpoint.go`, `callback.go`, `forward.go`, `session.go` | see [Transactions](#transactions) |
 | Sending forwards (worker, HTTP client, retries) | `forward/forward.go` | see [Forwards](#forwards) |

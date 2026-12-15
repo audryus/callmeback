@@ -110,6 +110,6 @@ Solves exactly what was asked (not a superset) · tests pass and encode _why_ th
 
 ## Persistent Memory
 
-- **MEMORY.md** (project root) — after any significant decision, log what was decided, why, and what was rejected. Read it at the start of every session — including after a long break — before taking any action. Never contradict a logged decision without flagging it first.
-- **ERRORS.md** — when an approach takes 2+ attempts, log what didn't work and what did. Check it before proposing an approach to a similar problem.
+- **MEMORY.md** (project root) — after any significant decision, log what was decided, why, and what was rejected. Read it at the start of every session — including after a long break — before taking any action.Before proposing anything that conflicts with a logged decision, explicitly flag it and ask for confirmation.
+- **ERRORS.md** — when an approach takes 2+ attempts, log what didn't work and what did. Check it before proposing an approach to a similar problem. Prefer reading MEMORY.md + ERRORS.md over rediscovering things from the code when the topic is about past decisions or previous failures.
 - **Session end** ("session end" / "wrapping up" / "let's stop here") — write a summary to MEMORY.md: worked on / completed / in progress / decisions made / next priorities.
