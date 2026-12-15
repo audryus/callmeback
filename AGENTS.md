@@ -14,7 +14,7 @@
 | Tests, benchmarks, CI | `docs/memory/testing-ci.md` | none |
 
 2. **If the request conflicts with an entry, or asks for something rejected:** edit nothing. Reply with the entry and its reason, and ask whether to go ahead.
-3. **After the change, before your final answer:** update the topic file if something was decided, changed or learned the hard way. Rewrite an entry that is no longer true. `docs/memory/INDEX.md` shows the format.
+3. **After the change, before your final answer:** update the topic file if something was decided, changed or learned the hard way, or if the user corrected you (write the rule behind the correction). Rewrite an entry that is no longer true. `docs/memory/INDEX.md` shows the format.
 4. **When the user ends the session** ("session end", "wrapping up", "let's stop here"): write no code. Add what was learned to the topic file, even if it was only a prototype, then overwrite `docs/memory/state.md` with what's in progress and the next steps. Saying it in the chat doesn't save it.
 
 @docs/memory/INDEX.md

@@ -1,6 +1,6 @@
 ---
 name: project-memory
-description: Read and maintain a project's memory in docs/memory/ - why things are the way they are, which options were rejected, and which approaches already failed. Use before planning, changing or debugging anything non-trivial in a repo that has docs/memory/; after a decision is made or reversed, or a fix took two or more attempts; when the user says "remember this", "log this decision", "why did we do it this way", "have we tried this", "session end", "wrapping up" or "let's stop here"; to clean up project memory; and to set it up or convert MEMORY.md, ERRORS.md or decision logs into it. Use it even if the user doesn't say "memory".
+description: Read and maintain a project's memory in docs/memory/ - why things are the way they are, which options were rejected, and which approaches already failed. Use before planning, changing or debugging anything non-trivial in a repo that has docs/memory/; after a decision is made or reversed, the user corrects you, or a fix took two or more attempts; when the user says "remember this", "log this decision", "why did we do it this way", "have we tried this", "session end", "wrapping up" or "let's stop here"; to clean up project memory; and to set it up or convert MEMORY.md, ERRORS.md or decision logs into it. Use it even if the user doesn't say "memory".
 ---
 
 # Project memory
@@ -18,13 +18,13 @@ docs/memory/
 
 Find your job:
 
-| Situation                                                           | Do                          |
-| ------------------------------------------------------------------- | --------------------------- |
-| Starting non-trivial work, or asked "why"                           | [Recall](#recall)           |
-| A decision was made or reversed, or a fix took 2+ attempts          | [Record](#record)           |
-| The user is ending the session                                      | [Session end](#session-end) |
-| Memory is long, stale or contradictory                              | [Clean up](#clean-up)       |
-| Install: no `docs/memory/` yet, or old MEMORY.md / ERRORS.md / logs | Read `references/setup.md`  |
+| Situation                                                                          | Do                          |
+| ---------------------------------------------------------------------------------- | --------------------------- |
+| Starting non-trivial work, or asked "why"                                          | [Recall](#recall)           |
+| A decision was made or reversed, the user corrected you, or a fix took 2+ attempts | [Record](#record)           |
+| The user is ending the session                                                     | [Session end](#session-end) |
+| Memory is long, stale or contradictory                                             | [Clean up](#clean-up)       |
+| Install: no `docs/memory/` yet, or old MEMORY.md / ERRORS.md / logs                | Read `references/setup.md`  |
 
 If the repo has no `docs/memory/` and the user didn't ask for one, offer to set it up; don't create it unasked.
 
@@ -49,10 +49,19 @@ Record without asking, then tell the user in one line: `Memory: auth.md, session
 - a choice between real alternatives, including what the user chose or refused
 - a constraint from outside the code (law, vendor, cost, a user's stated rule)
 - an approach that failed, with the cause and what worked
+- the rule behind a correction from the user (see below)
 
 If you aren't sure, ask: could this change a decision someone makes a month from now? If not, skip it.
 
 **Not worth an entry:** what the code, tests or git log already show; a summary of what you just did; passing status, such as CI results, test counts, open pull requests and commit ids (if it matters for resuming, it goes in `state.md`); cosmetic details nobody would question; guesses. Where things are and how to run them belongs in the repo's navigation skill or README. A good memory is small, because every line costs each future reader.
+
+**When the user corrects you,** fix it, then ask what you would have needed to know to get it right the first time. That is the entry, marked `(user)`, with what you did as `Rejected`. "No, the fee can't be inside the total, the accountant needs it apart" becomes `### Delivery fees are never part of the order total (user) (2026-12-15)`. The user shouldn't have to give the same correction twice, to you or to another agent. If they give no reason and you can't tell the rule, ask in one line.
+
+Not every correction belongs here:
+
+- A one-time slip (a typo, a misread request): fix it and write nothing.
+- How the user likes to work in every project (tone, length of answers): that belongs in their own global instructions. The memory is shared with the team, so offer to put it there instead.
+- How to do a task with several steps: that belongs in a skill or the project's docs.
 
 **Never write** secrets, tokens, personal data, private hostnames, or details of an unfixed vulnerability. The folder is committed, and anyone who can read the repo can read it.
 
@@ -88,7 +97,7 @@ The heading states the conclusion, so that a search over headings already answer
 
 - The date is when the entry was last true. Use absolute dates.
 - Keep exact error text in lessons: it's what the next person will search for.
-- Mark a choice the user made with `(user)`. An agent may revisit another agent's choice, but should ask before touching the user's.
+- Mark a choice the user made with `(user)`, before the date. An agent may revisit another agent's choice, but should ask before touching the user's.
 - If the cause isn't known, write `**Cause:** unknown` and what was ruled out. A guess written as fact misleads for months.
 - Leave out fields that have nothing to say. `Where` should name symbols or files, not line numbers, which go stale.
 
