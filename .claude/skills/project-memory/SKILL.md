@@ -24,7 +24,7 @@ Find your job:
 | A decision was made or reversed, or a fix took 2+ attempts          | [Record](#record)           |
 | The user is ending the session                                      | [Session end](#session-end) |
 | Memory is long, stale or contradictory                              | [Clean up](#clean-up)       |
-| No `docs/memory/`, or a MEMORY.md / ERRORS.md / decision log exists | Read `references/setup.md`  |
+| Install: no `docs/memory/` yet, or old MEMORY.md / ERRORS.md / logs | Read `references/setup.md`  |
 
 If the repo has no `docs/memory/` and the user didn't ask for one, offer to set it up; don't create it unasked.
 
@@ -50,9 +50,13 @@ Record without asking, then tell the user in one line: `Memory: auth.md, session
 - a constraint from outside the code (law, vendor, cost, a user's stated rule)
 - an approach that failed, with the cause and what worked
 
-**Not worth an entry:** what the code, tests or git log already show; a summary of what you just did; cosmetic details nobody would question; guesses. Where things are and how to run them belongs in the repo's navigation skill or README. A good memory is small, because every line costs each future reader.
+If you aren't sure, ask: could this change a decision someone makes a month from now? If not, skip it.
+
+**Not worth an entry:** what the code, tests or git log already show; a summary of what you just did; passing status, such as CI results, test counts, open pull requests and commit ids (if it matters for resuming, it goes in `state.md`); cosmetic details nobody would question; guesses. Where things are and how to run them belongs in the repo's navigation skill or README. A good memory is small, because every line costs each future reader.
 
 **Never write** secrets, tokens, personal data, private hostnames, or details of an unfixed vulnerability. The folder is committed, and anyone who can read the repo can read it.
+
+**If you are a subagent,** read the memory but don't write to it. Put what you learned in your report, and the main agent records it. You see only part of the work, and parallel agents would write the same lesson twice. If you start subagents, tell them this.
 
 **To write it:**
 
