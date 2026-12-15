@@ -1,3 +1,26 @@
+## Project memory: read first, update last
+
+`docs/memory/` holds this project's decisions, rejected options and failed approaches. The code doesn't show them, so a change that looks right can undo something the owner already decided.
+
+1. **Before your first edit, open the topic file for the area you are changing.** An edit made without reading it is not done, however small.
+
+| Changing | Open first | Already rejected there: ask before building |
+| --- | --- | --- |
+| Plan limits, retention, cloud or self-hosted edition, license | `docs/memory/product.md` | Go build tags or two repos; a local password; MIT |
+| Endpoints, capturing requests (`/c/`), live updates | `docs/memory/capture.md` | building the capture address from the API's `url` |
+| Callbacks: `/f/`, deliveries, retries, browser delivery, deletion | `docs/memory/forwards.md` | a callback attached to an endpoint; hedging; a hard delete; a CLI relay |
+| Sessions, security, HTTP, transactions, panics, migrations | `docs/memory/backend.md` | Go answering 404 for unknown pages |
+| Pages, languages, SEO, dialogs, layout | `docs/memory/frontend.md` | `window.confirm`; a dialog library; the language menu in the footer |
+| Tests, benchmarks, CI | `docs/memory/testing-ci.md` | none |
+
+2. **If the request conflicts with an entry, or asks for something rejected:** edit nothing. Reply with the entry and its reason, and ask whether to go ahead.
+3. **After the change, before your final answer:** update the topic file if something was decided, changed or learned the hard way. Rewrite an entry that is no longer true. `docs/memory/INDEX.md` shows the format.
+4. **When the user ends the session** ("session end", "wrapping up", "let's stop here"): write no code. Add what was learned to the topic file, even if it was only a prototype, then overwrite `docs/memory/state.md` with what's in progress and the next steps. Saying it in the chat doesn't save it.
+
+@docs/memory/INDEX.md
+
+---
+
 ## Project Knowledge
 
 Before changing, testing or explaining code in this repository, use the `navigate-callmeback` skill (`.claude/skills/navigate-callmeback/`): it holds the commands, architecture and product rules.
@@ -50,7 +73,7 @@ The map of this repo (commands, architecture, database, routes, sessions, fronte
 
 ## Debugging — Root Cause Before Any Fix
 
-1. **Investigate** — read the whole error, reproduce it, check recent changes and ERRORS.md. If the bug crosses client ↔ API ↔ Postgres, log at each boundary and run once to see where it breaks (logs are our only telemetry).
+1. **Investigate** — read the whole error, reproduce it, check recent changes and the lessons in `docs/memory/`. If the bug crosses client ↔ API ↔ Postgres, log at each boundary and run once to see where it breaks (logs are our only telemetry).
 2. **Compare** — find similar code that works; list every difference.
 3. **One hypothesis** — "X because Y", then the smallest change that tests it. Wrong → new hypothesis; never stack fixes.
 4. **Fix** — failing test first, then one fix, no refactoring mixed in.
@@ -105,11 +128,3 @@ No "done", "fixed" or "passing" without fresh evidence: run the command that pro
 ## Definition of Done
 
 Solves exactly what was asked (not a superset) · tests pass and encode _why_ the behavior matters · no orphaned code from your changes · nothing skipped silently · summary given: files changed, what changed per file, what was intentionally left untouched, follow-up needed.
-
----
-
-## Persistent Memory
-
-- **MEMORY.md** (project root) — after any significant decision, log what was decided, why, and what was rejected. Read it at the start of every session — including after a long break — before taking any action.Before proposing anything that conflicts with a logged decision, explicitly flag it and ask for confirmation.
-- **ERRORS.md** — when an approach takes 2+ attempts, log what didn't work and what did. Check it before proposing an approach to a similar problem. Prefer reading MEMORY.md + ERRORS.md over rediscovering things from the code when the topic is about past decisions or previous failures.
-- **Session end** ("session end" / "wrapping up" / "let's stop here") — write a summary to MEMORY.md: worked on / completed / in progress / decisions made / next priorities.
