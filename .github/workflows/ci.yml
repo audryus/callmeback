@@ -138,7 +138,9 @@ jobs:
       - run: npm ci
         working-directory: web
       # Both projects (desktop, Pixel 7) run on Chromium.
+      # In web/, so npx uses the pinned Playwright and not the newest one.
       - run: npx playwright install --with-deps chromium
+        working-directory: web
       - run: npm test
         working-directory: web
       - uses: actions/upload-artifact@v4
