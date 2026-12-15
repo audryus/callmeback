@@ -6,7 +6,8 @@ Lessons and decisions from building this project, for any person or AI agent wor
 
 **After you decide something, or a fix took 2+ attempts:** add it to the matching topic file, and tell the user in one line.
 
-- Write only what the code can't show: why, what was rejected, what failed. Skip summaries of your work.
+- Write only what the code can't show **and** what could change a future decision: why, what was rejected, what failed. Skip summaries of your work and passing status (CI results, open PRs, commit ids).
+- Subagents read this memory but don't write to it: they report what they learned, and the main agent records it.
 - If an entry already answers the question, rewrite it; never leave two answers. A new topic file needs a row in the table below and in the one in `AGENTS.md`.
 - Never write secrets, personal data or unfixed security holes: this folder is committed.
 
