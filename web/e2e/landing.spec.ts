@@ -132,3 +132,53 @@ test('a chapter dot only reacts on the dot, not on the page beside it', async ({
   // The hidden label used to widen the link about 150 px over the content.
   expect(a!.width).toBeLessThanOrEqual(d!.width + 1)
 })
+
+test('only the landing page loads the display font', async ({ page }) => {
+  const orbitron = page.locator('link[rel="stylesheet"][href*="Orbitron"]')
+  await expect(orbitron).toHaveCount(1)
+  await page.goto('/signin')
+  await expect(page.getByRole('heading').first()).toBeVisible()
+  await expect(orbitron).toHaveCount(0)
+})
+
+test('sound on without Web Audio stays silent instead of throwing', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('cmb_sound', 'on')
+    ;(window as unknown as { AudioContext: unknown }).AudioContext = class {
+      constructor() {
+        throw new Error('no audio here')
+      }
+    }
+  })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.reload()
+  await page.getByRole('link', { name: /get started/i }).first().hover()
+  await page.getByRole('button', { name: 'Sound', exact: true }).click()
+  expect(errors).toEqual([])
+})
+
+test('the scene counter and the terminal title are translated', async ({ page }) => {
+  await page.goto('/de/')
+  await expect(page.locator('.scene-no').first()).toContainText('Szene')
+  await expect(page.locator('.window-title').first()).toHaveText('Terminal')
+})
+
+test('the ticker loops without a jump', async ({ page }) => {
+  // The animation moves the track by half its width: that must be exactly one copy.
+  const [half, copy] = await page.locator('.ticker-track').evaluate((t) => {
+    const s = [...t.children] as HTMLElement[]
+    return [t.scrollWidth / 2, s[s.length / 2].offsetLeft - s[0].offsetLeft]
+  })
+  expect(Math.abs(half - copy)).toBeLessThanOrEqual(1)
+})
+
+test('a skipped intro stops counting', async ({ page }) => {
+  await page.evaluate(() => sessionStorage.clear())
+  await page.reload()
+  const pct = page.locator('.intro-pct b')
+  await page.locator('.intro').click()
+  const at = await pct.textContent()
+  await page.waitForTimeout(300)
+  await expect(pct).toHaveText(at!)
+})
