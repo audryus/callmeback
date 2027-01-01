@@ -81,7 +81,9 @@ for (const width of [360, 390]) {
 
 test('the sound toggle keeps its name on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
-  await expect(page.getByRole('button', { name: 'Sound off' })).toBeVisible()
+  const sound = page.getByRole('button', { name: 'Sound', exact: true })
+  await expect(sound).toBeVisible()
+  await expect(sound).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('a returning visitor with sound on hears the first click', async ({ page }) => {
@@ -108,6 +110,6 @@ test('a returning visitor with sound on hears the first click', async ({ page })
   })
   await page.reload()
   await page.getByRole('link', { name: /get started/i }).first().hover()
-  await page.getByRole('button', { name: 'Sound on' }).click()
+  await page.getByRole('button', { name: 'Sound', exact: true }).click()
   expect(await page.evaluate(() => (window as unknown as { resumed: number }).resumed)).toBeGreaterThan(0)
 })

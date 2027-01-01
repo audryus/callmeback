@@ -43,3 +43,6 @@
 ### The landing's sound was silent for returning visitors (2027-01-01)
 - **Failed:** creating the `AudioContext` on the first blip: with sound already on, that first blip is a hover, which is not a user gesture, so the context stays suspended and every blip is silent.
 - **Works:** `blip()` calls `resume()` while the context is suspended; the first click (a gesture) starts it. The e2e test fakes a suspended `AudioContext`.
+
+### Toggle buttons keep a fixed name (2027-01-01)
+- A toggle is `aria-pressed` plus a name that never changes (the inspector's Format, the landing's Sound). A name that also states the state ("Sound off", not pressed) reads as a double negative.

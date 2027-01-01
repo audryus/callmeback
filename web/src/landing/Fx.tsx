@@ -2,7 +2,7 @@ import { Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Logo } from '../components/BrandIcons'
 import { m } from '../lib/i18n'
-import { reducedMotion } from './motion'
+import { finePointer, reducedMotion } from './motion'
 
 // The landing page's Flash-era effects: an intro loader, a warp starfield,
 // a sparkle trail behind the pointer, pointer parallax, scroll reveals and
@@ -182,7 +182,7 @@ export function Starfield() {
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; hue: number; size: number }
 
 function glitter() {
-  if (!window.matchMedia?.('(pointer: fine)').matches) return null
+  if (!finePointer()) return null
   const sparks: Spark[] = []
   const add = (x: number, y: number, n: number, force: number) => {
     for (let i = 0; i < n; i++) {
@@ -322,6 +322,7 @@ export function SoundToggle({ scope }: { scope: RefObject<HTMLElement | null> })
       type="button"
       className="sound"
       aria-pressed={on}
+      aria-label={m.sound()}
       onClick={() => {
         setOn(!on)
         if (!on) blip(660, 0.18, 'triangle')

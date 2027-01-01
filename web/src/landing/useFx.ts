@@ -1,11 +1,11 @@
 import { useEffect, type RefObject } from 'react'
-import { reducedMotion } from './motion'
+import { finePointer, reducedMotion } from './motion'
 
 /** Writes the pointer's position (-1…1) into --mx and --my on the element. */
 export function useParallax(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const el = ref.current
-    if (!el || reducedMotion() || !window.matchMedia?.('(pointer: fine)').matches) return
+    if (!el || reducedMotion() || !finePointer()) return
     let raf = 0
     const move = (e: PointerEvent) => {
       cancelAnimationFrame(raf)
