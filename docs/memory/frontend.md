@@ -39,3 +39,7 @@
 ### The language menu opened under the hero (2027-01-01)
 - **Failed:** lifting the landing's content over the starfield with `.flash > header { position: relative; z-index: 2 }`: it beat `.nav`'s sticky layer, so `main` covered the dropdown (the language e2e test timed out on "intercepts pointer events").
 - **Works:** lift only `main` and `footer`; the top bar keeps its own sticky, higher layer.
+
+### The landing's sound was silent for returning visitors (2027-01-01)
+- **Failed:** creating the `AudioContext` on the first blip: with sound already on, that first blip is a hover, which is not a user gesture, so the context stays suspended and every blip is silent.
+- **Works:** `blip()` calls `resume()` while the context is suspended; the first click (a gesture) starts it. The e2e test fakes a suspended `AudioContext`.

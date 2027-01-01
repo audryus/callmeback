@@ -268,6 +268,9 @@ function blip(freq: number, length: number, type: OscillatorType = 'square') {
       return
     }
   }
+  // Made on a hover (a returning visitor with sound on), the context starts
+  // suspended; a later click's resume() is what lets it play.
+  if (audio.state === 'suspended') audio.resume().catch(() => {})
   const now = audio.currentTime
   const osc = audio.createOscillator()
   const gain = audio.createGain()
