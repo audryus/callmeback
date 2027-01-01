@@ -33,6 +33,8 @@ export function Intro({ onDone }: { onDone: () => void }) {
   })
 
   useEffect(() => {
+    // Skipped: stop counting (the cleanup cancels the frame).
+    if (leaving) return
     if (!show) {
       done.current()
       return
@@ -53,7 +55,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [show])
+  }, [show, leaving])
 
   useEffect(() => {
     if (!leaving) return

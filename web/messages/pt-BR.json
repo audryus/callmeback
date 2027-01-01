@@ -196,6 +196,8 @@
 
   "intro_loading": "Carregando",
   "intro_skip": "Clique para pular a intro",
+  "scene": "cena",
+  "terminal": "terminal",
   "sound": "Som",
   "sound_on": "Som ligado",
   "sound_off": "Som desligado",

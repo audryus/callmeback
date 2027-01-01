@@ -196,6 +196,8 @@
 
   "intro_loading": "Loading",
   "intro_skip": "Click to skip intro",
+  "scene": "scene",
+  "terminal": "terminal",
   "sound": "Sound",
   "sound_on": "Sound on",
   "sound_off": "Sound off",

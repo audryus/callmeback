@@ -46,3 +46,7 @@
 
 ### Toggle buttons keep a fixed name (2027-01-01)
 - A toggle is `aria-pressed` plus a name that never changes (the inspector's Format, the landing's Sound). A name that also states the state ("Sound off", not pressed) reads as a double negative.
+
+### Reduced motion still hid the landing's text for seconds (2027-01-01)
+- **Failed:** shortening only durations under `prefers-reduced-motion`: animations with `fill-mode: both` still waited out their `animation-delay` hidden (the typed terminal's last line, 3.3 s).
+- **Works:** the global rule in `index.css` also zeroes `animation-delay` and `transition-delay`.
