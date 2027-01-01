@@ -182,3 +182,16 @@ test('a skipped intro stops counting', async ({ page }) => {
   await page.waitForTimeout(300)
   await expect(pct).toHaveText(at!)
 })
+
+test('the landing never redefines an animation the app uses', async ({ page }) => {
+  // Keyframe names are global: the landing's stylesheet stays loaded after a
+  // visit, and a same-named animation would replace the app's one.
+  const names = await page.evaluate(() =>
+    [...document.styleSheets]
+      .filter((s) => !s.href || s.href.startsWith(location.origin))
+      .flatMap((s) => [...s.cssRules])
+      .filter((r) => r instanceof CSSKeyframesRule)
+      .map((r) => (r as CSSKeyframesRule).name),
+  )
+  expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([])
+})
