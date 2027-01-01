@@ -33,3 +33,7 @@
 
 ### Playwright "Executable doesn't exist" in CI: install the browser from web/ (2026-12-15)
 - **Cause:** in the repo root, `npx playwright` is the newest release, not the one pinned in `web/package-lock.json`, so it downloads another browser build. It only fails once a newer release is out.
+
+### `make dev` shows "Failed to resolve import virtual:paraglide/…" after the tests: restart it (user) (2027-01-01)
+- **Cause:** `npm run build` (run by `make build` and by the mocked Playwright suite's web server) compiles Paraglide with the CLI into `src/lib/paraglide/` while Vite's plugin is watching it; the running plugin then stops resolving its virtual messages. Restarting `make dev` fixes it.
+- **Works:** run the Playwright suites and the build first, start `make dev` last, then load the pages in a browser. An answer of 200 from curl doesn't show the error: it lives in the module graph.
