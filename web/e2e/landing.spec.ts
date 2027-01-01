@@ -83,3 +83,31 @@ test('the sound toggle keeps its name on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await expect(page.getByRole('button', { name: 'Sound off' })).toBeVisible()
 })
+
+test('a returning visitor with sound on hears the first click', async ({ page }) => {
+  // Browsers start an AudioContext made outside a click suspended; only
+  // resume() from a click lets it play.
+  await page.addInitScript(() => {
+    localStorage.setItem('cmb_sound', 'on')
+    const w = window as unknown as { resumed: number; AudioContext: unknown }
+    w.resumed = 0
+    const node = () => ({ connect: (n: unknown) => n, start() {}, stop() {}, frequency: param(), gain: param() })
+    const param = () => ({ setValueAtTime() {}, exponentialRampToValueAtTime() {} })
+    w.AudioContext = class {
+      state = 'suspended'
+      currentTime = 0
+      destination = {}
+      createOscillator = node
+      createGain = node
+      resume() {
+        w.resumed++
+        this.state = 'running'
+        return Promise.resolve()
+      }
+    }
+  })
+  await page.reload()
+  await page.getByRole('link', { name: /get started/i }).first().hover()
+  await page.getByRole('button', { name: 'Sound on' }).click()
+  expect(await page.evaluate(() => (window as unknown as { resumed: number }).resumed)).toBeGreaterThan(0)
+})
