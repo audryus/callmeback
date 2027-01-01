@@ -113,3 +113,13 @@ test('a returning visitor with sound on hears the first click', async ({ page })
   await page.getByRole('button', { name: 'Sound', exact: true }).click()
   expect(await page.evaluate(() => (window as unknown as { resumed: number }).resumed)).toBeGreaterThan(0)
 })
+
+test('with reduced motion, the page shows its text at once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  // The typed terminal's last line waited 3.3 s before its delays were dropped.
+  const last = page.locator('.type .line').last()
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).not.toHaveCSS('clip-path', 'inset(0px 100% 0px 0px)', { timeout: 1000 })
+  await expect(page.locator('h1 .word').last()).toHaveCSS('opacity', '1', { timeout: 300 })
+})

@@ -74,7 +74,7 @@ const YEAR = new Date().getFullYear()
 function Scene({ n }: { n: number }) {
   return (
     <p className="scene-no" aria-hidden="true">
-      <span>scene</span> {String(n).padStart(2, '0')} <span>/ {String(SCENES.length).padStart(2, '0')}</span>
+      <span>{m.scene()}</span> {String(n).padStart(2, '0')} <span>/ {String(SCENES.length).padStart(2, '0')}</span>
     </p>
   )
 }
@@ -255,7 +255,7 @@ export function Landing() {
                   <i />
                   <i />
                 </span>
-                <span className="window-title">terminal</span>
+                <span className="window-title">{m.terminal()}</span>
               </div>
               <pre className="terminal type" aria-label={m.terminal_label()}>
                 <code>

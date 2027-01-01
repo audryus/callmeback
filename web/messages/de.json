@@ -196,6 +196,8 @@
 
   "intro_loading": "Lädt",
   "intro_skip": "Klicken, um das Intro zu überspringen",
+  "scene": "Szene",
+  "terminal": "Terminal",
   "sound": "Ton",
   "sound_on": "Ton an",
   "sound_off": "Ton aus",
