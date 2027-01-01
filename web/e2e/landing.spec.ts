@@ -78,3 +78,8 @@ for (const width of [360, 390]) {
     })
   }
 }
+
+test('the sound toggle keeps its name on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await expect(page.getByRole('button', { name: 'Sound off' })).toBeVisible()
+})

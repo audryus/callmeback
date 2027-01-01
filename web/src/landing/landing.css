@@ -1652,8 +1652,14 @@
   .nav-cta .btn-ghost {
     display: none;
   }
+  /* Hidden from sight only: it is the button's accessible name. */
   .sound > span:last-child {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .node {
     min-width: 38px;
