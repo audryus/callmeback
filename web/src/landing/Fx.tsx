@@ -205,7 +205,11 @@ function glitter() {
   window.addEventListener('pointermove', move, { passive: true })
   window.addEventListener('pointerdown', burst, { passive: true })
 
+  let painted = false
   const draw: Draw = (ctx, w, h) => {
+    // Nothing to draw and the canvas is already clear: skip the frame.
+    if (sparks.length === 0 && !painted) return
+    painted = sparks.length > 0
     ctx.clearRect(0, 0, w, h)
     ctx.globalCompositeOperation = 'lighter'
     for (let i = sparks.length - 1; i >= 0; i--) {
@@ -255,7 +259,15 @@ export function Sparkles() {
 let audio: AudioContext | null = null
 
 function blip(freq: number, length: number, type: OscillatorType = 'square') {
-  audio ??= new AudioContext()
+  if (!audio) {
+    // No Web Audio (blocked, unsupported, too many contexts): stay silent
+    // rather than throw from every hover.
+    try {
+      audio = new AudioContext()
+    } catch {
+      return
+    }
+  }
   const now = audio.currentTime
   const osc = audio.createOscillator()
   const gain = audio.createGain()

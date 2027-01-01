@@ -93,6 +93,12 @@ export function Landing() {
 
   return (
     <div ref={root} className={`flash${entered ? ' entered' : ''}`}>
+      {/* The display face is the landing page's alone: other pages don't load it. */}
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap"
+        precedence="default"
+      />
       <Intro onDone={enter} />
       <Starfield />
       <div className="fx-scanlines" aria-hidden="true" />
