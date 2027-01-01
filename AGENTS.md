@@ -17,8 +17,6 @@
 3. **After the change, before your final answer:** update the topic file if something was decided, changed or learned the hard way, or if the user corrected you (write the rule behind the correction). Rewrite an entry that is no longer true. `docs/memory/INDEX.md` shows the format.
 4. **When the user ends the session** ("session end", "wrapping up", "let's stop here"): write no code. Add what was learned to the topic file, even if it was only a prototype, then overwrite `docs/memory/state.md` with what's in progress and the next steps. Saying it in the chat doesn't save it.
 
-@docs/memory/INDEX.md
-
 ---
 
 ## Project Knowledge
@@ -56,7 +54,7 @@ Before changing, testing or explaining code in this repository, use the `navigat
 2. **Simplicity First** — Minimum code that solves the problem. No speculative features, abstractions, or config not requested. More than 3 levels of indentation is a design problem. (Exception: early exploration may need throwaway scaffolding to clarify direction.)
 3. **Surgical, Conventional Changes** — Touch only what the task requires. Match existing patterns for naming, structure, error handling; don't "improve" adjacent code, comments, or formatting unless asked. If you think a convention is harmful, say so explicitly — never silently fork it. One codebase, one convention; a second pattern is worse than any single pattern. Exception: conventions that violate security or correctness get flagged immediately, not followed. Remove only what your own change made unused; mention unrelated dead code, don't delete it.
 4. **Goal-Driven, Checkpointed Execution** — Turn the task into a verifiable goal ("fix bug" → "write a failing test, then pass it"). For multi-step work, state a brief plan as `[step] → verify: [check]`. After each meaningful step, state what was done, what was verified, and what remains — progress that can't be described can't be trusted.
-5. **Model for Judgment, Code for Determinism** — Use the model for classification, drafting, summarization, extraction from unstructured input. Use plain code for routing, retries, status-code handling, and other deterministic transforms.
+5. **If code can answer, code answers** — For counting, searching, parsing, comparing or checking an exit code, run a command or a script instead of working it out yourself. Use your own judgment only for what code can't decide: naming, drafting, unclear requirements.
 6. **Surface Conflicts, Don't Average** — When two existing patterns contradict, pick the more recent/tested one, explain why, and flag the other for cleanup. Never invent a third "averaged" variant.
 7. **Read Before You Write** — Read exports, callers, and shared utilities before touching a file. Existing structure is evidence of decisions made under constraints you may not know — ask before changing what you don't understand.
 8. **Tests Verify Intent** — Name tests after the business rule they protect, not the method they call. If a test still passes after the feature it covers is deleted, rewrite it. Unit-test pure logic; integration-test boundaries (DB, HTTP, queues, external services).
