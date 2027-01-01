@@ -465,7 +465,7 @@
 .orbit {
   position: absolute;
   inset: 0;
-  animation: spin 36s linear infinite;
+  animation: flash-spin 36s linear infinite;
 }
 .orbit span {
   --a: calc(var(--i) * 60deg);
@@ -483,7 +483,7 @@
   box-shadow: 0 0 14px -4px rgba(74, 222, 128, 0.7);
   animation: counter 36s linear infinite;
 }
-@keyframes spin {
+@keyframes flash-spin {
   to { transform: rotate(360deg); }
 }
 @keyframes counter {
@@ -540,9 +540,9 @@
   border-radius: 50%;
   background: var(--accent-hi);
   box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7);
-  animation: pulse 2s infinite;
+  animation: flash-pulse 2s infinite;
 }
-@keyframes pulse {
+@keyframes flash-pulse {
   0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); }
   70% { box-shadow: 0 0 0 10px rgba(74, 222, 128, 0); }
   100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
@@ -989,7 +989,7 @@
 .node-hub {
   border-radius: 50%;
   padding: 0;
-  animation: pulse 2s infinite;
+  animation: flash-pulse 2s infinite;
 }
 .wire {
   position: relative;
@@ -1382,7 +1382,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  animation: pulse 2s infinite;
+  animation: flash-pulse 2s infinite;
 }
 .demo-copy {
   display: grid;

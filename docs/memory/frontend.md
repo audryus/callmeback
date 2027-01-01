@@ -50,3 +50,7 @@
 ### Reduced motion still hid the landing's text for seconds (2027-01-01)
 - **Failed:** shortening only durations under `prefers-reduced-motion`: animations with `fill-mode: both` still waited out their `animation-delay` hidden (the typed terminal's last line, 3.3 s).
 - **Works:** the global rule in `index.css` also zeroes `animation-delay` and `transition-delay`.
+
+### The landing's `pulse` replaced the app's (2027-01-01)
+- **Failed:** generic keyframe names (`pulse`, `spin`) in `landing.css`: keyframes are global, the landing's lazy stylesheet loads after the app's and stays, so after a visit the app's `.caret` pulsed with the landing's ring.
+- **Works:** the landing's keyframes that share a name get a `flash-` prefix; an e2e test fails on any keyframe name defined twice.
