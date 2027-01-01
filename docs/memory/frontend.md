@@ -25,8 +25,17 @@
 ### The brand font is always uppercase (2026-12-06)
 - Montserrat Alt1 Light, as in waitline.
 
+### The landing page is a Flash-era show (user) (2027-01-01)
+- Intro loader (once per tab, click skips), warp starfield, cursor sparkles, pointer parallax, scenes that tween in, chrome Orbitron type, gel buttons, sound off by default. Effects in `src/landing/Fx.tsx` and `useFx.ts`, all decorative (`aria-hidden`).
+- **Why:** the user asked for a "wow", 2000s-Flash look.
+- Every effect stops under `prefers-reduced-motion` (no intro, no canvas, content shown at once); the e2e demo test relies on it.
+
 ## Lessons
 
 ### The page scrolls sideways on phones: the top bars don't shrink (2026-12-07)
 - **Failed:** testing only the default 412 px phone, where it passed or failed depending on the fonts.
 - **Works:** hide the wordmark and the GitHub link at 480 px or less, and test 360 and 390 px in every language.
+
+### The language menu opened under the hero (2027-01-01)
+- **Failed:** lifting the landing's content over the starfield with `.flash > header { position: relative; z-index: 2 }`: it beat `.nav`'s sticky layer, so `main` covered the dropdown (the language e2e test timed out on "intercepts pointer events").
+- **Works:** lift only `main` and `footer`; the top bar keeps its own sticky, higher layer.

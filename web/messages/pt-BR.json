@@ -192,5 +192,11 @@
   "error_try_again": "Tentar de novo",
   "error_go_home": "Ir para a página inicial",
   "confirm_sign_out": "Sair do callmeback? Os callbacks para localhost deixam de ser enviados por esta aba até você entrar de novo.",
-  "source_code": "Código-fonte no GitHub"
+  "source_code": "Código-fonte no GitHub",
+
+  "intro_loading": "Carregando",
+  "intro_skip": "Clique para pular a intro",
+  "sound_on": "Som ligado",
+  "sound_off": "Som desligado",
+  "best_viewed": "Melhor visualizado em qualquer navegador, em qualquer tamanho"
 }

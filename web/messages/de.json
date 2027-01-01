@@ -192,5 +192,11 @@
   "error_try_again": "Noch einmal versuchen",
   "error_go_home": "Zur Startseite",
   "confirm_sign_out": "Von callmeback abmelden? Localhost-Callbacks werden von diesem Tab erst wieder gesendet, wenn du dich erneut anmeldest.",
-  "source_code": "Quellcode auf GitHub"
+  "source_code": "Quellcode auf GitHub",
+
+  "intro_loading": "Lädt",
+  "intro_skip": "Klicken, um das Intro zu überspringen",
+  "sound_on": "Ton an",
+  "sound_off": "Ton aus",
+  "best_viewed": "Am besten in jedem Browser, in jeder Größe"
 }

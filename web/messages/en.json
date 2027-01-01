@@ -192,5 +192,11 @@
   "error_try_again": "Try again",
   "error_go_home": "Go to the home page",
   "confirm_sign_out": "Sign out of callmeback? Localhost callbacks stop being sent from this tab until you sign in again.",
-  "source_code": "Source code on GitHub"
+  "source_code": "Source code on GitHub",
+
+  "intro_loading": "Loading",
+  "intro_skip": "Click to skip intro",
+  "sound_on": "Sound on",
+  "sound_off": "Sound off",
+  "best_viewed": "Best viewed in any browser, at any size"
 }
