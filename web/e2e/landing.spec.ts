@@ -123,3 +123,12 @@ test('with reduced motion, the page shows its text at once', async ({ page }) =>
   await expect(last).not.toHaveCSS('clip-path', 'inset(0px 100% 0px 0px)', { timeout: 1000 })
   await expect(page.locator('h1 .word').last()).toHaveCSS('opacity', '1', { timeout: 300 })
 })
+
+test('a chapter dot only reacts on the dot, not on the page beside it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const link = page.locator('.chapters a').first()
+  const dot = link.locator('.chapter-dot')
+  const [a, d] = [await link.boundingBox(), await dot.boundingBox()]
+  // The hidden label used to widen the link about 150 px over the content.
+  expect(a!.width).toBeLessThanOrEqual(d!.width + 1)
+})

@@ -341,10 +341,8 @@
   transform: translateY(-50%);
 }
 .chapters a {
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
   text-decoration: none;
 }
 .chapter-dot {
@@ -370,8 +368,12 @@
   text-transform: uppercase;
   color: var(--fg);
   white-space: nowrap;
+  /* Out of flow, so the link is only as wide as its dot. */
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
   opacity: 0;
-  transform: translateX(10px);
+  transform: translate(10px, -50%);
   transition: all 200ms var(--ease);
   pointer-events: none;
 }
@@ -386,7 +388,7 @@
 .chapters a:hover .chapter-label,
 .chapters a:focus-visible .chapter-label {
   opacity: 1;
-  transform: none;
+  transform: translateY(-50%);
 }
 
 /* ---------- hero ---------- */
@@ -665,11 +667,12 @@
 }
 .ticker-track {
   display: flex;
-  gap: 48px;
   width: max-content;
   animation: marquee 30s linear infinite;
 }
 .ticker span {
+  /* Space after every word, not gap: each half then ends with one, and -50% loops seamlessly. */
+  padding-right: 48px;
   font: 900 22px/1 var(--display);
   letter-spacing: 0.08em;
   color: transparent;
